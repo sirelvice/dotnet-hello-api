@@ -138,7 +138,7 @@ It writes three files to `container-reports/`, which Git ignores:
 | `1` | The scan ran and found High or Critical vulnerabilities with a fix. The script lists them. |
 | `2` | The scan could not run, for example because the vulnerability database could not be downloaded, or its output was unusable. |
 
-Trivy runs from its official image, pinned by digest. The script copies the image under test into the Trivy container with `docker save`, so it mounts no Docker socket or host directory. Each run downloads Trivy's vulnerability database, so it needs internet access. `DOCKER` works as it does for the smoke test.
+Trivy runs from its official image, pinned by digest. The script copies the image under test into the Trivy container with `docker save`, so it mounts no Docker socket or host directory. Each run downloads Trivy's vulnerability database, so it needs internet access. The download is retried up to three times; the scan itself is never retried. In the SBOM, the image is named after the path it was copied to inside the Trivy container (`/scan/image`), and the CI summary records the image ID. `DOCKER` works as it does for the smoke test.
 
 ### Updating Trivy
 

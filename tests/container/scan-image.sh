@@ -46,12 +46,21 @@ error() {
 
 mkdir -p "$output"
 
-# Generate the SBOM, then scan for vulnerabilities in every severity. Both read
-# the same saved image. A non-zero exit from Trivy means the scan itself failed.
+# Download the vulnerability database, retrying up to three times because a
+# dropped connection is not retried by Trivy. Then generate the SBOM and scan
+# for vulnerabilities in every severity; both read the same saved image. Only
+# the download is retried. A non-zero exit from Trivy means the scan failed.
+# shellcheck disable=SC2016 # The script runs in the Trivy container's shell.
 "$docker" create --name "$scanner" --entrypoint sh "$trivy_image" -c '
   set -e
+  for attempt in 1 2 3; do
+    trivy image --quiet --download-db-only && break
+    if [ "$attempt" = 3 ]; then echo "Could not download the vulnerability database." >&2; exit 1; fi
+    echo "Vulnerability database download failed; retrying." >&2
+    sleep 10
+  done
   trivy image --quiet --input /scan/image --format cyclonedx --output /scan/out/sbom.cdx.json
-  trivy image --quiet --input /scan/image --scanners vuln --list-all-pkgs \
+  trivy image --quiet --input /scan/image --scanners vuln --list-all-pkgs --skip-db-update \
     --format json --output /scan/out/vulnerabilities.json
   trivy convert --quiet --format table --output /scan/out/vulnerabilities.txt /scan/out/vulnerabilities.json
 ' > /dev/null || error "could not create the Trivy container"
