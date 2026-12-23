@@ -1,0 +1,34 @@
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directories:
+      - /src/HelloApi
+      - /tests/HelloApi.Tests
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build(deps)
+    groups:
+      # One pull request a week for routine minor and patch updates.
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # ASP.NET Core package majors follow .NET releases. Moving to a new
+      # .NET version is a deliberate change, not a routine dependency update.
+      - dependency-name: Microsoft.AspNetCore.*
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      github-actions:
+        patterns: ["*"]
