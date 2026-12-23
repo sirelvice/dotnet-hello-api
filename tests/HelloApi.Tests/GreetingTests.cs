@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace HelloApi.Tests;
 
 /// <summary>Personalised greetings and name validation, added in PR 1.</summary>
-public sealed class GreetingTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class GreetingTests(HelloApiFactory factory)
+    : IClassFixture<HelloApiFactory>
 {
     private readonly HttpClient _client = factory.CreateClient();
 
