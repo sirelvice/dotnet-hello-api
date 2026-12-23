@@ -1,0 +1,60 @@
+{
+  "SchemaVersion": 2,
+  "Trivy": {
+    "Version": "0.77.0"
+  },
+  "ArtifactName": "/scan/image",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "OS": {
+      "Family": "ubuntu",
+      "Name": "24.04"
+    }
+  },
+  "Results": [
+    {
+      "Target": "/scan/image (ubuntu 24.04)",
+      "Class": "os-pkgs",
+      "Type": "ubuntu",
+      "Packages": [
+        {
+          "ID": "base-files@13ubuntu10.5",
+          "Name": "base-files",
+          "Version": "13ubuntu10.5"
+        },
+        {
+          "ID": "ca-certificates@20261130ubuntu0.24.04.1",
+          "Name": "ca-certificates",
+          "Version": "20261130ubuntu0.24.04.1"
+        }
+      ],
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2026-114690",
+          "PkgID": "gcc-14-base@14.2.0-4ubuntu2~24.04.2",
+          "PkgName": "gcc-14-base",
+          "InstalledVersion": "14.2.0-4ubuntu2~24.04.2",
+          "Status": "affected",
+          "Severity": "MEDIUM"
+        }
+      ]
+    },
+    {
+      "Target": "app/HelloApi.deps.json",
+      "Class": "lang-pkgs",
+      "Type": "dotnet-core",
+      "Packages": [
+        {
+          "ID": "HelloApi/1.0.0",
+          "Name": "HelloApi",
+          "Version": "1.0.0"
+        },
+        {
+          "ID": "Microsoft.AspNetCore.OpenApi/10.0.16",
+          "Name": "Microsoft.AspNetCore.OpenApi",
+          "Version": "10.0.16"
+        }
+      ]
+    }
+  ]
+}

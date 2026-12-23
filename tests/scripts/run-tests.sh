@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Regression tests for the verification scripts that CI relies on:
+#
+# - tests/container/check-scan-reports.sh, with Trivy and SBOM fixtures
+# - tests/ci/check-nuget-audit.sh, with NuGet audit report fixtures
+# - tests/container/smoke-test.sh, against fake docker and curl commands
+#
+# Each case checks the exact exit code. Needs Bash, jq and tar, but not Docker.
+#
+# Usage: tests/scripts/run-tests.sh
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/../.." && pwd)"
+fixtures="$here/fixtures"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+total=0
+failures=0
+
+# expect DESCRIPTION EXPECTED_EXIT_CODE COMMAND...
+expect() {
+  local description="$1" expected="$2" actual=0
+  shift 2
+  total=$((total + 1))
+  "$@" > "$work/output" 2>&1 || actual=$?
+  if [ "$actual" = "$expected" ]; then
+    echo "PASS: $description (exit $actual)"
+  else
+    failures=$((failures + 1))
+    echo "FAIL: $description (expected exit $expected, got $actual)" >&2
+    sed 's/^/    /' "$work/output" | tail -n 15 >&2
+  fi
+}
+
+# --- Container scan reports ---------------------------------------------------
+
+# scan_case DESCRIPTION EXPECTED REPORT_FILTER [SBOM_FILTER]
+# Applies jq filters to the fixture reports, then checks the result.
+scan_case() {
+  local description="$1" expected="$2" report_filter="$3" sbom_filter="${4:-.}"
+  local dir="$work/scan-$total"
+  mkdir -p "$dir"
+  jq "$report_filter" "$fixtures/scan/vulnerabilities.json" > "$dir/vulnerabilities.json"
+  jq "$sbom_filter" "$fixtures/scan/sbom.cdx.json" > "$dir/sbom.cdx.json"
+  expect "scan: $description" "$expected" "$root/tests/container/check-scan-reports.sh" "$dir"
+}
+
+finding() { # finding SEVERITY STATUS [FIXED_VERSION]
+  local fixed=""
+  if [ -n "${3:-}" ]; then fixed=", \"FixedVersion\": \"$3\""; fi
+  local status=""
+  if [ -n "$2" ]; then status=", \"Status\": \"$2\""; fi
+  echo ".Results[0].Vulnerabilities += [{\"VulnerabilityID\": \"CVE-2026-0001\", \"PkgName\": \"openssl\", \"InstalledVersion\": \"3.0.13\", \"Severity\": \"$1\"$status$fixed}]"
+}
+
+scan_case "clean, complete reports" 0 '.'
+scan_case "High with a fix" 1 "$(finding HIGH fixed 3.0.14)"
+scan_case "Critical with a fix" 1 "$(finding CRITICAL fixed 3.0.14)"
+scan_case "High and Critical without a fix" 0 "$(finding HIGH affected) | $(finding CRITICAL will_not_fix)"
+scan_case "Medium with a fix" 0 "$(finding MEDIUM fixed 3.0.14)"
+scan_case "High with a fixed version but status affected" 1 "$(finding HIGH affected 3.0.14)"
+scan_case "Critical with a fixed version but no status" 2 "$(finding CRITICAL "" 3.0.14)"
+scan_case "High marked fixed without a fixed version" 2 "$(finding HIGH fixed)"
+scan_case "finding without a severity" 2 "$(finding HIGH affected) | del(.Results[0].Vulnerabilities[-1].Severity)"
+scan_case "finding with an unknown severity" 2 "$(finding SEVERE affected)"
+scan_case "empty finding" 2 '.Results[0].Vulnerabilities += [{}]'
+scan_case "null finding" 2 '.Results[0].Vulnerabilities += [null]'
+scan_case "findings that are not a list" 2 '.Results[0].Vulnerabilities = {}'
+scan_case "empty OS package inventory" 2 '.Results[0].Packages = []'
+scan_case "no .NET results" 2 'del(.Results[] | select(.Class == "lang-pkgs"))'
+scan_case "language results that are not .NET" 2 '(.Results[] | select(.Class == "lang-pkgs") | .Type) = "npm"'
+scan_case "package without a version" 2 'del(.Results[1].Packages[0].Version)'
+scan_case "empty report object" 2 '{}'
+scan_case "SBOM components that are not a list" 2 '.' '.components = {}'
+scan_case "SBOM without components" 2 '.' '.components = []'
+scan_case "SBOM without NuGet packages" 2 '.' 'del(.components[] | select((.purl // "") | startswith("pkg:nuget/")))'
+scan_case "SBOM component without a name" 2 '.' 'del(.components[0].name)'
+scan_case "SBOM in another format" 2 '.' '.bomFormat = "SPDX"'
+
+mkdir -p "$work/malformed-report" "$work/missing-sbom"
+printf '{"SchemaVersion": 2, "Results": [' > "$work/malformed-report/vulnerabilities.json"
+cp "$fixtures/scan/sbom.cdx.json" "$work/malformed-report/"
+expect "scan: malformed report JSON" 2 "$root/tests/container/check-scan-reports.sh" "$work/malformed-report"
+cp "$fixtures/scan/vulnerabilities.json" "$work/missing-sbom/"
+expect "scan: missing SBOM" 2 "$root/tests/container/check-scan-reports.sh" "$work/missing-sbom"
+
+# The summary must classify findings the same way as the policy.
+scan_case "summary counts a fixed version as a fix" 1 "$(finding HIGH affected 3.0.14)"
+expect "scan: summary shows the High finding as fixable" 0 grep -qF "| HIGH | Yes | 1 |" "$work/scan-$((total - 1))/summary.md"
+
+# --- NuGet audit reports --------------------------------------------------------
+
+nuget() { expect "nuget: $1" "$2" "$root/tests/ci/check-nuget-audit.sh" "$3"; }
+nuget_from() { jq "$3" "$fixtures/nuget/clean.json" > "$work/nuget-$total.json"; nuget "$1" "$2" "$work/nuget-$total.json"; }
+
+nuget "clean report" 0 "$fixtures/nuget/clean.json"
+nuget "vulnerable direct package" 1 "$fixtures/nuget/vulnerable-direct.json"
+nuget "vulnerable transitive package" 1 "$fixtures/nuget/vulnerable-transitive.json"
+nuget "report with problems" 2 "$fixtures/nuget/problems.json"
+nuget_from "empty object" 2 '{}'
+nuget_from "no projects" 2 '.projects = []'
+nuget_from "missing test project" 2 '.projects |= map(select(.path | endswith("HelloApi.Tests.csproj") | not))'
+nuget_from "unknown report version" 2 '.version = 2'
+nuget_from "Windows paths" 0 '.projects |= map(.path |= gsub("/"; "\\"))'
+printf '{"version": 1, "projects": [' > "$work/nuget-malformed.json"
+nuget "malformed JSON" 2 "$work/nuget-malformed.json"
+nuget "missing report" 2 "$work/does-not-exist.json"
+
+# --- Container smoke test ---------------------------------------------------------
+
+smoke() {
+  local description="$1" expected="$2" fault="$3"
+  rm -rf "$work/state" && mkdir -p "$work/state"
+  expect "smoke: $description" "$expected" env DOCKER="$here/fakes/docker" CURL="$here/fakes/curl" \
+    FAKE_STATE="$work/state" FAKE_FAULT="$fault" "$root/tests/container/smoke-test.sh" hello-api:fake
+}
+
+smoke "healthy container" 0 ""
+smoke "configured greeting returns 500" 1 override-status
+smoke "greeting is not JSON content" 1 greeting-content-type
+smoke "unknown route body is not JSON" 1 not-found-body
+smoke "unknown route Problem Details has the wrong status" 1 not-found-status-field
+smoke "Problem Details trace ID differs from traceresponse" 1 trace-mismatch
+smoke "traceresponse header is missing" 1 no-traceresponse
+smoke "invalid configuration exits with code 0" 1 invalid-exit-0
+smoke "port in use exits with code 0" 1 clash-exit-0
+smoke "suppressed logging leaves standard error empty" 1 quiet-no-stderr
+smoke "malformed settings exit with code 139" 1 malformed-exit-139
+expect "smoke: missing curl is reported as a missing tool" 2 \
+  env DOCKER="$here/fakes/docker" CURL=curl-is-not-installed FAKE_STATE="$work" \
+  "$root/tests/container/smoke-test.sh" hello-api:fake
+
+echo
+if [ "$failures" -gt 0 ]; then
+  echo "$failures of $total script tests failed." >&2
+  exit 1
+fi
+echo "All $total script tests passed."

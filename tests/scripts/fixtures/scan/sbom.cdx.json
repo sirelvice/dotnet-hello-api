@@ -1,0 +1,47 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "container",
+      "name": "/scan/image"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "3ca8db97-3f2a-4638-a7e2-72b2a8e85ef9",
+      "type": "operating-system",
+      "name": "ubuntu",
+      "version": "24.04"
+    },
+    {
+      "bom-ref": "pkg:deb/ubuntu/libc6@2.39-0ubuntu8.13?arch=amd64&distro=ubuntu-24.04",
+      "type": "library",
+      "name": "libc6",
+      "version": "2.39-0ubuntu8.13",
+      "purl": "pkg:deb/ubuntu/libc6@2.39-0ubuntu8.13?arch=amd64&distro=ubuntu-24.04"
+    },
+    {
+      "bom-ref": "pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?arch=amd64&distro=ubuntu-24.04",
+      "type": "library",
+      "name": "openssl",
+      "version": "3.0.13-0ubuntu3.18",
+      "purl": "pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?arch=amd64&distro=ubuntu-24.04"
+    },
+    {
+      "bom-ref": "pkg:nuget/Microsoft.NETCore.App.Runtime.linux-x64@10.0.16",
+      "type": "library",
+      "name": "Microsoft.NETCore.App.Runtime.linux-x64",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.NETCore.App.Runtime.linux-x64@10.0.16"
+    },
+    {
+      "bom-ref": "pkg:nuget/Swashbuckle.AspNetCore.SwaggerUI@11.0.1",
+      "type": "library",
+      "name": "Swashbuckle.AspNetCore.SwaggerUI",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Swashbuckle.AspNetCore.SwaggerUI@11.0.1"
+    }
+  ]
+}

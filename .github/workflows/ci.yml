@@ -131,6 +131,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Checks that the smoke test, scan report checks and NuGet audit check
+      # fail on bad input, using fixtures and fake docker and curl commands.
+      - name: Test verification scripts
+        run: tests/scripts/run-tests.sh
+
       - name: Build image
         run: docker build --tag hello-api:ci .
 
