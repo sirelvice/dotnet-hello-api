@@ -9,8 +9,8 @@ namespace HelloApi.Tests;
 /// Characterisation tests for the behaviour of the original capstone API.
 /// These contracts must keep working as the application evolves.
 /// </summary>
-public sealed class OriginalContractTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class OriginalContractTests(HelloApiFactory factory)
+    : IClassFixture<HelloApiFactory>
 {
     private readonly HttpClient _client = factory.CreateClient();
 

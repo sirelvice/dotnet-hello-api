@@ -10,8 +10,8 @@ using Microsoft.Extensions.Options;
 namespace HelloApi.Tests;
 
 /// <summary>Problem Details error responses, added in PR 1.</summary>
-public sealed class ErrorHandlingTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class ErrorHandlingTests(HelloApiFactory factory)
+    : IClassFixture<HelloApiFactory>
 {
     private const string ProblemJson = "application/problem+json";
 

@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace HelloApi.Tests;
 
 /// <summary>Greeting configuration, added in PR 1.</summary>
-public sealed class ConfigurationTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class ConfigurationTests(HelloApiFactory factory)
+    : IClassFixture<HelloApiFactory>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace HelloApi.Tests;
 
 /// <summary>OpenAPI document and Swagger UI exposure, added in PR 1.</summary>
-public sealed class OpenApiTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class OpenApiTests(HelloApiFactory factory)
+    : IClassFixture<HelloApiFactory>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
