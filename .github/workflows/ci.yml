@@ -71,10 +71,7 @@ jobs:
           mkdir -p TestResults
           dotnet package list --vulnerable --include-transitive --no-restore
           dotnet package list --vulnerable --include-transitive --no-restore --format json > TestResults/vulnerability-audit.json
-          jq -e '
-            [.projects[]?.frameworks[]? | (.topLevelPackages // []) + (.transitivePackages // []) | .[] | select(.vulnerabilities)] as $vulnerable
-            | ($vulnerable | length) == 0 and ((.problems // []) | length) == 0
-          ' TestResults/vulnerability-audit.json > /dev/null
+          tests/ci/check-nuget-audit.sh TestResults/vulnerability-audit.json
 
       - name: Test
         run: >
