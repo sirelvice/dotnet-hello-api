@@ -45,6 +45,7 @@ error() {
 }
 
 mkdir -p "$output"
+rm -f "$output/sbom.cdx.json" "$output/vulnerabilities.json" "$output/vulnerabilities.txt"
 
 # Download the vulnerability database, retrying up to three times because a
 # dropped connection is not retried by Trivy. Then generate the SBOM and scan
