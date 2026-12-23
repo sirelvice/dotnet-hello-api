@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Container scan reports from tests/container/scan-image.sh
+container-reports/

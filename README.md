@@ -16,6 +16,7 @@ A small ASP.NET Core Minimal API on .NET 10. It shows practical backend engineer
 - **Operations:** liveness and readiness health checks, JSON logs and a `traceresponse` header.
 - **Container:** a non-root image on the Ubuntu chiseled ASP.NET Core runtime.
 - **Quality gates:** integration tests with coverage, and CI on Linux, Windows and the container image.
+- **Supply chain:** NuGet audit, a container vulnerability scan and an SBOM in every CI run.
 
 ## API
 
@@ -31,7 +32,9 @@ A small ASP.NET Core Minimal API on .NET 10. It shows practical backend engineer
 - [Getting started](docs/getting-started.md): run the API locally or in Docker and try it out
 - [API reference](docs/api-reference.md): endpoints, validation, errors and configuration
 - [Deployment](docs/deployment.md): container behaviour, configuration, health checks and logs
+- [Architecture](docs/architecture.md): how the app is structured, and why
 - [Development](docs/development.md): build, test, coverage, CI and dependency updates
+- [Releasing](docs/releasing.md): versioning and the release checklist
 - [Learning toolkit](docs/learning-toolkit.md): the original capstone write-up
 
 ## Background

@@ -22,7 +22,7 @@ cd dotnet-hello-api
 dotnet run --project src/HelloApi
 ```
 
-The API runs in the Development environment at `http://localhost:5136`. Logs use a readable single-line format.
+The API runs in the Development environment at `http://localhost:5136`. Logs use a readable text format.
 
 Development also serves:
 
@@ -60,13 +60,13 @@ curl http://localhost:8080/
 # {"status":"ok","app":"HelloApi","framework":".NET"}
 
 curl http://localhost:8080/api/hello
-# {"message":"Hello from Tommy in Nairobi! 🚀 Powered by .NET 10"}
+# {"message":"Hello from Tommy in Nairobi! \uD83D\uDE80 Powered by .NET 10"}
 
 curl "http://localhost:8080/api/hello?name=Alex"
 # {"message":"Hello, Alex!"}
 ```
 
-The emoji in the default greeting is escaped as `🚀` in the raw JSON. Browsers and JSON parsers show it as 🚀.
+The raw JSON escapes the emoji in the default greeting as `\uD83D\uDE80`. Browsers and JSON parsers show it as 🚀.
 
 An invalid name returns `400 Bad Request` with Problem Details:
 
@@ -115,4 +115,5 @@ Then `curl http://localhost:8080/api/hello` returns the new message. An empty or
 
 - [API reference](api-reference.md): every endpoint, header and error response
 - [Deployment](deployment.md): running the container in a production-style environment
+- [Architecture](architecture.md): how the app is structured, and why
 - [Development](development.md): building, testing and checking changes

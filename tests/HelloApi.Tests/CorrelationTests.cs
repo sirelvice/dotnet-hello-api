@@ -14,7 +14,7 @@ public sealed partial class CorrelationTests(HelloApiFactory factory) : IClassFi
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // W3C trace context: version-traceid-parentid-flags.
+    // The W3C traceparent format: version-traceid-spanid-flags.
     [GeneratedRegex("^00-(?<traceId>[0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$")]
     private static partial Regex TraceContextId();
 
@@ -84,6 +84,8 @@ public sealed partial class CorrelationTests(HelloApiFactory factory) : IClassFi
     [Theory]
     [InlineData("traceparent", "not-a-trace-context-id")]
     [InlineData("traceparent", "00-00000000000000000000000000000000-b7ad6b7169203331-01")]
+    [InlineData("traceparent", $"01-{ClientTraceId}-b7ad6b7169203331-01-client-chosen-suffix")]
+    [InlineData("Request-Id", "|client-chosen-request-id.1.")]
     [InlineData("X-Correlation-Id", "attacker-chosen-value")]
     [InlineData("X-Request-Id", "attacker-chosen-value")]
     public async Task Other_client_supplied_identifiers_are_not_echoed(string header, string value)
@@ -94,5 +96,18 @@ public sealed partial class CorrelationTests(HelloApiFactory factory) : IClassFi
         Assert.DoesNotContain(value, Assert.Single(response.Headers.GetValues("traceresponse")));
         Assert.NotEqual("00000000000000000000000000000000", traceId);
         Assert.False(response.Headers.Contains(header), $"The {header} header must not be echoed.");
+    }
+
+    [Fact]
+    public async Task Problem_details_do_not_echo_a_non_w3c_trace_identifier()
+    {
+        const string suffix = "client-chosen-suffix";
+        var response = await SendAsync("/does-not-exist", ("traceparent", $"01-{ClientTraceId}-b7ad6b7169203331-01-{suffix}"));
+
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(Ct);
+        var traceId = problem?.Extensions["traceId"]?.ToString();
+        Assert.NotNull(traceId);
+        Assert.Matches(TraceContextId(), traceId);
+        Assert.DoesNotContain(suffix, traceId, StringComparison.Ordinal);
     }
 }

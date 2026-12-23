@@ -191,10 +191,17 @@ fi
 invalid="$run_id-invalid"
 start_container "$invalid" --env "Greeting__DefaultMessage=   "
 invalid_exit="$(timeout 60 "$docker" wait "$invalid" | tr -d '\r' || echo timeout)"
-if [ "$invalid_exit" != timeout ] && [ "$invalid_exit" != 0 ] \
-  && grep -q OptionsValidationException <<< "$("$docker" logs "$invalid" 2>&1)"; then
-  pass "invalid configuration stops the container (exit code $invalid_exit)"
-else fail "invalid configuration stops the container (exit code $invalid_exit)"; fi
+if [ "$invalid_exit" = 1 ]; then
+  pass "invalid configuration stops the container with exit code 1"
+else fail "invalid configuration stops the container with exit code 1 (got $invalid_exit)"; fi
+invalid_logs="$("$docker" logs "$invalid" 2>&1 | tr -d '\r')"
+startup_failure='select(.LogLevel == "Error" and .Message == "Hosting failed to start" and (.Exception | contains("OptionsValidationException")))'
+if jq -e . <<< "$invalid_logs" > /dev/null 2>&1 && jq -e "$startup_failure" <<< "$invalid_logs" > /dev/null; then
+  pass "start-up failure is logged as JSON with the validation error"
+else
+  fail "start-up failure is logged as JSON with the validation error"
+  show_logs "$invalid"
+fi
 
 # --- Result -------------------------------------------------------------------
 
