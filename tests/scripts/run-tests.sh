@@ -158,6 +158,7 @@ smoke "invalid configuration exits with code 0" 1 invalid-exit-0 "invalid config
 smoke "port in use exits with code 0" 1 clash-exit-0 "a port in use stops the app"
 smoke "suppressed logging leaves standard error empty" 1 quiet-no-stderr "invalid configuration with Error logs suppressed is reported"
 smoke "malformed settings exit with code 139" 1 malformed-exit-139 "malformed appsettings.json stops the app"
+smoke "configuration value is echoed on standard error" 1 marker-on-stderr "a rejected configuration value is not echoed"
 expect "smoke: missing curl is reported as a missing tool" 2 \
   env DOCKER="$here/fakes/docker" CURL=curl-is-not-installed FAKE_STATE="$work" \
   "$root/tests/container/smoke-test.sh" hello-api:fake

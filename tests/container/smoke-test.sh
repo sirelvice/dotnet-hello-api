@@ -234,7 +234,7 @@ containers+=("$clash")
   --read-only --cap-drop ALL --security-opt no-new-privileges "$image" > /dev/null
 clash_exit="$(wait_for_exit "$clash")"
 check "a port in use stops the app with exit code 1 (got $clash_exit)" test "$clash_exit" = 1
-check "a port in use is reported on standard error" contains "$(stderr_of "$clash")" "address already in use"
+check "a port in use is reported on standard error" contains "$(stderr_of "$clash")" "the HTTP port is already in use"
 
 "$docker" stop --time 10 "$main" > /dev/null
 exit_code="$(wait_for_exit "$main")"
@@ -269,7 +269,7 @@ invalid_logs="$(stdout_of "$invalid")"
 if all_json "$invalid_logs" && jq -e "$startup_failure" <<< "$invalid_logs" > /dev/null 2>&1; then
   pass "invalid configuration is logged as JSON with the validation error"
 else fail "invalid configuration is logged as JSON with the validation error"; show_logs "$invalid"; fi
-check "invalid configuration is reported on standard error" contains "$(stderr_of "$invalid")" OptionsValidationException
+check "invalid configuration is reported on standard error" contains "$(stderr_of "$invalid")" "the GreetingOptions settings are invalid"
 
 # The same failure with Error logs suppressed is still reported on standard error.
 quiet="$run_id-quiet"
@@ -277,7 +277,19 @@ start_container "$quiet" --env "Greeting__DefaultMessage=   " --env "Logging__Lo
 quiet_exit="$(wait_for_exit "$quiet")"
 check "invalid configuration with Error logs suppressed exits with code 1 (got $quiet_exit)" test "$quiet_exit" = 1
 check "invalid configuration with Error logs suppressed is reported on standard error" \
-  contains "$(stderr_of "$quiet")" OptionsValidationException
+  contains "$(stderr_of "$quiet")" "the GreetingOptions settings are invalid"
+
+# An unsupported value is reported by exception type, and the value itself is
+# not repeated on standard error.
+marker="SmokeTestConfigMarker"
+rejected="$run_id-rejected"
+start_container "$rejected" --env "Logging__LogLevel__Default=$marker"
+rejected_exit="$(wait_for_exit "$rejected")"
+rejected_stderr="$(stderr_of "$rejected")"
+check "an unsupported log level stops the app with exit code 1 (got $rejected_exit)" test "$rejected_exit" = 1
+check "an unsupported log level is reported on standard error" \
+  contains "$rejected_stderr" "Exception types: System.InvalidOperationException"
+check "a rejected configuration value is not echoed on standard error" lacks "$rejected_stderr" "$marker"
 
 # A malformed appsettings.json fails while the host is being created. The file is
 # copied into a created container, so this container's file system is writable.
@@ -292,7 +304,7 @@ rm -rf "$settings_dir"
 malformed_exit="$(wait_for_exit "$malformed")"
 check "malformed appsettings.json stops the app with exit code 1 (got $malformed_exit)" test "$malformed_exit" = 1
 check "malformed appsettings.json is reported on standard error" \
-  contains "$(stderr_of "$malformed")" "Failed to load configuration from file '/app/appsettings.json'"
+  contains "$(stderr_of "$malformed")" "is not valid JSON"
 
 # --- Result -------------------------------------------------------------------
 
