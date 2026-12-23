@@ -16,7 +16,7 @@ A small ASP.NET Core Minimal API on .NET 10. It shows practical backend engineer
 
 ## Getting started
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.405 or a later 10.0 feature band (see [`global.json`](global.json)).
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.405 or a later 10.0 release (see [`global.json`](global.json)).
 
 ```bash
 git clone https://github.com/sirelvice/dotnet-hello-api.git
