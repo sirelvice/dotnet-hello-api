@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code coverage settings for Microsoft.Testing.Extensions.CodeCoverage. -->
+<Configuration>
+  <CodeCoverage>
+    <!-- Measure the application only, not the test project or framework assemblies. -->
+    <ModulePaths>
+      <Include>
+        <ModulePath>.*[\\/]HelloApi\.dll$</ModulePath>
+      </Include>
+    </ModulePaths>
+    <!-- Exclude code that source generators write to obj/ during the build. -->
+    <Sources>
+      <Exclude>
+        <Source>.*[\\/]obj[\\/].*</Source>
+      </Exclude>
+    </Sources>
+  </CodeCoverage>
+</Configuration>
