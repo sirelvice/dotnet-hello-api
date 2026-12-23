@@ -32,7 +32,7 @@ No version has been released yet. The changes below describe how the original le
 
 ### Fixed
 
-- The app now exits with code `1` and writes a diagnostic to standard error when its host cannot be created, started or run, for example because of invalid configuration, malformed `appsettings.json` or a port in use. Previously the runtime aborted the process, which ended with exit code `134`, or `139` when running as process 1 in a container.
+- The app now exits with code `1` and writes a diagnostic to standard error when its host cannot be created, started or run, for example because of invalid configuration, malformed `appsettings.json` or a port in use. The diagnostic names known causes and lists exception types, but does not repeat exception messages, which can contain configuration values. Previously the runtime aborted the process, which ended with exit code `134`, or `139` when running as process 1 in a container.
 - Trace identifiers are no longer built from client input. A `traceparent` header in an unsupported format, or a legacy `Request-Id` header, previously had its value copied into the `traceresponse` header, Problem Details and log scopes.
 
 ### Security

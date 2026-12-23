@@ -10,7 +10,8 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded pull request runs. Runs on main are never cancelled.
+# Cancel superseded pull request runs. A running main run is never cancelled,
+# but a newer push to main replaces an older main run that is still pending.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
