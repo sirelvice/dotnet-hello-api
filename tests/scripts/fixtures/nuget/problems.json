@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "parameters": "--vulnerable --include-transitive",
+  "problems": [
+    {
+      "project": "/work/dotnet-hello-api/src/HelloApi/HelloApi.csproj",
+      "level": "error",
+      "text": "No assets file was found for `/work/dotnet-hello-api/src/HelloApi/HelloApi.csproj`. Run restore before running this command."
+    }
+  ],
+  "sources": [
+    "https://api.nuget.org/v3/index.json"
+  ],
+  "projects": [
+    {
+      "path": "/work/dotnet-hello-api/src/HelloApi/HelloApi.csproj"
+    },
+    {
+      "path": "/work/dotnet-hello-api/tests/HelloApi.Tests/HelloApi.Tests.csproj"
+    }
+  ]
+}

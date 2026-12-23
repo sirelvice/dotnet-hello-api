@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# A stand-in for the Docker CLI, used by run-tests.sh to run the smoke test
+# without Docker. It answers the commands the smoke test uses with the output
+# of a healthy HelloApi container, unless FAKE_FAULT names a fault to inject.
+# FAKE_STATE is a directory for state such as stopped containers.
+set -euo pipefail
+
+fault="${FAKE_FAULT:-}"
+state="${FAKE_STATE:?FAKE_STATE must be set}"
+command="$1"
+shift
+name="${!#}" # The container name is the last argument for most commands.
+
+# Container role, from the suffix of the smoke test's container names.
+role_of() {
+  case "$1" in
+    *-main) echo main ;;
+    *-configured) echo configured ;;
+    *-port-in-use) echo clash ;;
+    *-invalid) echo invalid ;;
+    *-quiet) echo quiet ;;
+    *-malformed) echo malformed ;;
+    *) echo unknown ;;
+  esac
+}
+
+exit_code_of() {
+  case "$(role_of "$1"):$fault" in
+    main:*) echo 0 ;;
+    invalid:invalid-exit-0 | clash:clash-exit-0) echo 0 ;;
+    malformed:malformed-exit-139) echo 139 ;;
+    *) echo 1 ;;
+  esac
+}
+
+validation_error="Microsoft.Extensions.Options.OptionsValidationException: DataAnnotation validation failed for 'GreetingOptions' members: 'DefaultMessage'"
+
+case "$command" in
+  run | create)
+    # The name follows --name.
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --name ]; then touch "$state/$2.created"; break; fi
+      shift
+    done
+    echo "0123456789ab"
+    ;;
+  start | rm) : ;;
+  cp) cat > /dev/null ;;
+  stop) touch "$state/$name.stopped" ;;
+  port)
+    container="$1"
+    case "$(role_of "$container")" in
+      main) echo "127.0.0.1:10001" ;;
+      configured) echo "127.0.0.1:10002" ;;
+    esac
+    ;;
+  top) printf 'PID UID\n4242 1654\n' ;;
+  inspect)
+    format="$2"
+    role="$(role_of "$name")"
+    case "$format" in
+      '{{.Config.User}}') echo 1654 ;;
+      '{{.State.Running}}')
+        if [ "$role" = main ] || [ "$role" = configured ]; then echo true; else echo false; fi ;;
+      '{{.State.Status}} {{.State.ExitCode}}')
+        if { [ "$role" = main ] && [ ! -e "$state/$name.stopped" ]; } || [ "$role" = configured ]; then
+          echo "running 0"
+        else
+          echo "exited $(exit_code_of "$name")"
+        fi
+        ;;
+      *) echo "fake docker: unsupported inspect format $format" >&2; exit 1 ;;
+    esac
+    ;;
+  logs)
+    case "$(role_of "$name")" in
+      main)
+        echo '{"LogLevel":"Information","Category":"Microsoft.Hosting.Lifetime","Message":"Hosting environment: Production"}'
+        echo '{"LogLevel":"Information","Category":"Microsoft.AspNetCore.HttpLogging.HttpLoggingMiddleware","Message":"Request and Response","State":{"Path":"/api/hello","StatusCode":200}}'
+        echo '{"LogLevel":"Information","Category":"Microsoft.Hosting.Lifetime","Message":"Application is shutting down..."}'
+        ;;
+      clash)
+        echo "HelloApi stopped: the host failed to start or run." >&2
+        echo "  System.IO.IOException: Failed to bind to address http://[::]:8080: address already in use." >&2
+        ;;
+      invalid)
+        echo "{\"LogLevel\":\"Error\",\"Message\":\"Hosting failed to start\",\"Exception\":\"$validation_error\"}"
+        echo "HelloApi stopped: the host failed to start or run." >&2
+        echo "  $validation_error" >&2
+        ;;
+      quiet)
+        if [ "$fault" != quiet-no-stderr ]; then
+          echo "HelloApi stopped: the host failed to start or run." >&2
+          echo "  $validation_error" >&2
+        fi
+        ;;
+      malformed)
+        echo "HelloApi could not start: the host could not be created." >&2
+        echo "  System.IO.InvalidDataException: Failed to load configuration from file '/app/appsettings.json'." >&2
+        ;;
+    esac
+    ;;
+  *) echo "fake docker: unsupported command $command" >&2; exit 1 ;;
+esac

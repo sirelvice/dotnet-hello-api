@@ -99,6 +99,30 @@ public sealed class LoggingTests(HelloApiFactory factory) : IClassFixture<HelloA
     }
 
     [Theory]
+    [InlineData("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")]
+    [InlineData("01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")]
+    [InlineData("01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-extension")]
+    [InlineData("ff-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")]
+    [InlineData("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-zz")]
+    [InlineData("00-0af7651916cd43dd8448eb211c80319c-0000000000000000-01")]
+    [InlineData("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-extra")]
+    [InlineData("|client-chosen-request-id.1.")]
+    public async Task Trace_fields_in_log_scopes_are_always_hexadecimal_ids(string traceparent)
+    {
+        var logs = new LogCollector();
+        using var client = CreateClient(logs);
+        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", traceparent);
+
+        await client.GetAsync("/", Ct);
+
+        var scopes = string.Join(' ', RequestLog(logs, "/").Scopes);
+        Assert.Matches(@"\bTraceId=[0-9a-f]{32}(\s|$)", scopes);
+        Assert.Matches(@"\bSpanId=[0-9a-f]{16}(\s|$)", scopes);
+        Assert.Matches(@"\bParentId=[0-9a-f]{16}(\s|$)", scopes);
+        Assert.DoesNotMatch(@"\b(TraceId|SpanId|ParentId)=\S*[^0-9a-f\s]", scopes);
+    }
+
+    [Theory]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]
     public async Task Health_probes_are_not_request_logged(string path)

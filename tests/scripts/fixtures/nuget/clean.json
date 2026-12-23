@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "parameters": "--vulnerable --include-transitive",
+  "sources": [
+    "https://api.nuget.org/v3/index.json"
+  ],
+  "projects": [
+    {
+      "path": "/work/dotnet-hello-api/src/HelloApi/HelloApi.csproj"
+    },
+    {
+      "path": "/work/dotnet-hello-api/tests/HelloApi.Tests/HelloApi.Tests.csproj"
+    }
+  ]
+}

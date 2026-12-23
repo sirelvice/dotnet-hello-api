@@ -11,7 +11,7 @@ A small ASP.NET Core Minimal API on .NET 10. It shows practical backend engineer
 
 - **Typed API:** Minimal API endpoints with named response types and an OpenAPI document.
 - **Input validation:** an optional personalised greeting with Unicode-aware rules.
-- **Standard errors:** RFC 9457 Problem Details for every error response.
+- **Standard errors:** RFC 9457 Problem Details for errors, when the client accepts JSON.
 - **Configuration:** a default greeting that is validated when the app starts.
 - **Operations:** liveness and readiness health checks, JSON logs and a `traceresponse` header.
 - **Container:** a non-root image on the Ubuntu chiseled ASP.NET Core runtime.

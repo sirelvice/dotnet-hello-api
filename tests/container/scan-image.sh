@@ -7,11 +7,13 @@
 #   sbom.cdx.json              CycloneDX SBOM of the image
 #   vulnerabilities.json       Trivy JSON report, every severity, fixed and unfixed
 #   vulnerabilities.txt        the same findings as a table
+#   summary.md                 findings by severity and fix availability
 #
-# Exit codes:
-#   0  the scan ran and no High or Critical vulnerability has a fix available
+# Exit codes (see check-scan-reports.sh for the report checks):
+#   0  the scan ran, its reports are complete, and no High or Critical
+#      vulnerability has a fix available
 #   1  the scan ran and found High or Critical vulnerabilities that have a fix
-#   2  the scan could not run or produced unusable output (not a scan result)
+#   2  the scan could not run, or its reports are incomplete or inconsistent
 #
 # Trivy runs from its official image, pinned by digest. The image under test is
 # streamed into the Trivy container with `docker save`, so no Docker socket or
@@ -26,6 +28,13 @@ fi
 image="$1"
 output="$2"
 docker="${DOCKER:-docker}"
+
+for tool in "$docker" jq tar mktemp; do
+  if ! command -v "$tool" > /dev/null 2>&1; then
+    echo "Missing required tool: $tool" >&2
+    exit 2
+  fi
+done
 
 # Trivy 0.77.0. Its signature was verified with cosign before pinning; see
 # docs/development.md for how to verify and update it.
@@ -45,7 +54,7 @@ error() {
 }
 
 mkdir -p "$output"
-rm -f "$output/sbom.cdx.json" "$output/vulnerabilities.json" "$output/vulnerabilities.txt"
+rm -f "$output/sbom.cdx.json" "$output/vulnerabilities.json" "$output/vulnerabilities.txt" "$output/summary.md"
 
 # Download the vulnerability database, retrying up to three times because a
 # dropped connection is not retried by Trivy. Then generate the SBOM and scan
@@ -74,32 +83,9 @@ tar -C "$workdir" -cf - scan | "$docker" cp - "$scanner:/" || error "could not p
 "$docker" start --attach "$scanner" || error "Trivy failed; see its output above"
 "$docker" cp "$scanner:/scan/out/." - | tar -x -C "$output" || error "could not copy the reports"
 
-report="$output/vulnerabilities.json"
-sbom="$output/sbom.cdx.json"
+cleanup
+trap - EXIT
 
-# A scan that ran must produce a report for the image, with results for at least
-# the operating system packages and the .NET application dependencies.
-jq -e '.SchemaVersion == 2 and (.Results | type == "array")' "$report" > /dev/null \
-  || error "the vulnerability report is missing or malformed"
-jq -e '[.Results[].Class] | index("os-pkgs") and index("lang-pkgs")' "$report" > /dev/null \
-  || error "the report does not include both OS packages and .NET dependencies"
-jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$sbom" > /dev/null \
-  || error "the SBOM is missing or has no components"
-
-echo "SBOM: $(jq '.components | length' "$sbom") components ($(jq -r '.specVersion' "$sbom" | sed 's/^/CycloneDX /'))"
-echo "Findings by severity and fix status:"
-jq -r '
-  [.Results[].Vulnerabilities[]?] as $all
-  | if ($all | length) == 0 then "  none"
-    else $all | group_by(.Severity, .Status) | map("  \(.[0].Severity) \(.[0].Status): \(length)") | .[]
-    end' "$report"
-
-actionable="$(jq '[.Results[].Vulnerabilities[]? | select((.Severity == "HIGH" or .Severity == "CRITICAL") and .Status == "fixed")] | length' "$report")"
-if [ "$actionable" -gt 0 ]; then
-  echo "$actionable High or Critical vulnerabilities have a fix available:" >&2
-  jq -r '.Results[] | .Target as $t | .Vulnerabilities[]?
-    | select((.Severity == "HIGH" or .Severity == "CRITICAL") and .Status == "fixed")
-    | "  \(.VulnerabilityID) \(.Severity) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) (\($t))"' "$report" >&2
-  exit 1
-fi
-echo "No High or Critical vulnerabilities with an available fix."
+# Validate the reports and apply the vulnerability policy. The exit code of
+# check-scan-reports.sh (0, 1 or 2) is the exit code of this script.
+"$(dirname "$0")/check-scan-reports.sh" "$output"

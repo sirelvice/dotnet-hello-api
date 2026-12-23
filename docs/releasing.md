@@ -50,4 +50,4 @@ The project does not publish images yet. If the owner decides to, the publishing
 These are open and block the 1.0.0 release:
 
 - **Licence.** Which licence, if any, to apply. MIT has been proposed but not approved.
-- **Container publication.** Whether to publish images, to which registry, and with which signing approach.
+- **Container publication.** Whether to publish images, to which registry, and with which signing approach. An explicit decision to defer publication settles this for 1.0.0; the optional checklist above then does not apply.

@@ -53,11 +53,11 @@ CI scans the final runtime image with [Trivy](https://trivy.dev/) after the smok
 | High or Critical, fix available | The job fails |
 | High or Critical, no fix available | Reported, the job passes |
 | Medium, Low or Unknown | Reported, the job passes |
-| Scanner error or unusable report | The job fails, with a separate message |
+| Scanner error, database download failure, or incomplete or inconsistent report | The job fails, with a separate message |
 
 No findings are ignored. The job also writes a [CycloneDX](https://cyclonedx.org/) software bill of materials (SBOM). The SBOM and the full findings are uploaded as the `container-reports` artifact, kept for 14 days, and summarised on the run's summary page. See [Container scanning](development.md#container-scanning) to run the scan locally.
 
-A passing scan means that Trivy's database had no matching advisory with an available fix at the time of the scan. It does not prove that the image has no vulnerabilities. New advisories can make a later scan fail without any change to the repository. The fix is then normally a base image update.
+A passing scan means that, at the time of the scan, Trivy's database had no High or Critical advisory with an available fix for the image. Medium, Low and Unknown findings are allowed, even when a fix exists, and High or Critical findings without a fix are allowed too. It does not prove that the image has no vulnerabilities. New advisories can make a later scan fail without any change to the repository. The fix is then normally a base image update.
 
 ## Runtime behaviour
 
@@ -72,7 +72,7 @@ A passing scan means that Trivy's database had no matching advisory with an avai
 In Production:
 
 - Swagger UI (`/swagger`) and the OpenAPI document (`/openapi/v1.json`) return `404`.
-- Error responses are Problem Details with no exception messages or stack traces.
+- Error responses never include exception messages or stack traces. They are Problem Details when the client accepts JSON; see [Error responses](api-reference.md#error-responses).
 - Logs are JSON, one object per line.
 
 ### Non-root and least privilege
@@ -87,9 +87,13 @@ docker run --read-only --cap-drop ALL --security-opt no-new-privileges --publish
 
 `dotnet` runs as the container's main process and receives `SIGTERM` from `docker stop` or the platform. The app finishes in-flight requests, logs `Application is shutting down...` and exits with code `0`.
 
-If the app cannot start, for example because `Greeting__DefaultMessage` is empty or the port is in use, it logs `Hosting failed to start` at `Error` level with the exception, as JSON. It then exits with code `1`, whether or not `dotnet` is process 1. Platforms should treat any non-zero exit as a failed start.
+If the host cannot be created, for example because `appsettings.json` is not valid JSON, the app exits with code `1` before logging is set up. The only output is a diagnostic on standard error, such as `HelloApi could not start: the host could not be created.`, followed by the exception types and messages.
 
-Before this was handled, the start-up exception was unhandled and the .NET runtime aborted the process. That ended with `SIGABRT` (exit code `134`) outside a container or with `docker run --init`. As process 1 it ended with `SIGSEGV` (exit code `139`): Linux does not deliver a default-action signal that process 1 sends to itself, so glibc's `abort()` falls back to an illegal instruction. A crash during normal operation would still end this way. Running the container with `--init` makes such exit codes match the usual signal numbers.
+If the host is created but cannot start, for example because `Greeting__DefaultMessage` is empty or the port is in use, the host logs `Hosting failed to start` at `Error` level with the exception, as JSON. The app also writes `HelloApi stopped: the host failed to start or run.` and the exception messages to standard error, so the cause is visible even if `Error` logs are filtered out. It then exits with code `1`.
+
+These cases were verified with the published app and in the container as process 1. An exception that escapes the host while it is running is handled by the same code. Platforms should treat any non-zero exit as a failed start, because the runtime itself can still end the process with another code, for example after a native crash or when killed.
+
+Before this was handled, the start-up exception was unhandled and the .NET runtime aborted the process. This was verified: it ended with `SIGABRT` (exit code `134`) outside a container, and with exit code `139` as process 1 in a container. The likely reason for `139` is that Linux does not deliver a default-action signal that process 1 sends to itself, so glibc's `abort()` falls back to a further fault; this explanation was not traced in detail. A crash during normal operation could still end this way. Running the container with `--init` makes such exit codes match the usual signal numbers.
 
 ## Configuration
 
@@ -125,7 +129,7 @@ The app does not process `X-Forwarded-*` headers, because it does not generate a
 
 | Endpoint | Meaning | Healthy | Unhealthy |
 | --- | --- | --- | --- |
-| `GET /health/live` | The process is running and can handle requests. Runs no checks. | `200 Healthy` | No response |
+| `GET /health/live` | The process is running and can handle requests. Runs no checks. | `200 Healthy` | No response or a timeout; never `503` |
 | `GET /health/ready` | The app is ready for traffic. Runs every check tagged `ready`. | `200 Healthy` | `503 Unhealthy` |
 
 The app has no external dependencies yet, so it has no readiness checks and both endpoints return the same result. Readiness becomes different when a dependency, such as a database, is added with a health check tagged `ready`. The platform should then stop sending traffic to an instance that is not ready, but should only restart an instance that fails liveness.
@@ -173,7 +177,7 @@ The second part is the trace ID. It matches:
 
 To find the logs for a failed request, take the trace ID from the response and search the logs for it.
 
-If a request has a valid version `00` W3C `traceparent` header, for example from a proxy or another service, the app continues that trace and uses its trace ID. Any other `traceparent` value, the legacy `Request-Id` header and headers such as `X-Correlation-Id` or `X-Request-Id` start a new trace. Their values are never echoed back or logged.
+If a request has a W3C `traceparent` header that .NET can parse, for example from a proxy or another service, the app continues that trace and uses its trace ID. That includes version `00` and a later version, such as `01`, in the same four-field form. Other values, such as version `ff`, extra fields, invalid flags or an all-zero parent ID, start a new trace, as do the legacy `Request-Id` header and headers such as `X-Correlation-Id` or `X-Request-Id`. Their values are never echoed back or logged.
 
 The app forces W3C-format IDs (`Activity.ForceDefaultIdFormat`). Without this, .NET would use its older hierarchical ID format for some incoming headers, and that format includes the client's value.
 

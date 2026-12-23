@@ -5,7 +5,11 @@
 #
 # Starts containers from IMAGE with a read-only file system, no Linux
 # capabilities and no privilege escalation, then checks the API, Production
-# behaviour, configuration and shutdown. Every container is removed on exit.
+# behaviour, configuration, start-up failures and shutdown. Every container is
+# removed on exit.
+#
+# Exit codes: 0 if every check passed, 1 if a check failed, 2 if a required
+# tool is missing.
 #
 # Environment variables:
 #   DOCKER  Docker CLI to use (default: docker)
@@ -16,6 +20,14 @@ set -euo pipefail
 image="${1:?usage: $0 IMAGE}"
 docker="${DOCKER:-docker}"
 curl_bin="${CURL:-curl}"
+
+for tool in "$docker" "$curl_bin" jq awk tar; do
+  if ! command -v "$tool" > /dev/null 2>&1; then
+    echo "Missing required tool: $tool" >&2
+    exit 2
+  fi
+done
+
 run_id="hello-api-smoke-$$"
 containers=()
 failures=0
@@ -37,11 +49,21 @@ fail() {
   failures=$((failures + 1))
 }
 
+check() {
+  local description="$1"
+  shift
+  if "$@"; then pass "$description"; else fail "$description"; fi
+}
+
 show_logs() {
   echo "--- logs for $1 ---" >&2
   "$docker" logs "$1" >&2 || true
   echo "--- end of logs ---" >&2
 }
+
+# Container output, with standard output and standard error kept apart.
+stdout_of() { "$docker" logs "$1" 2> /dev/null | tr -d '\r'; }
+stderr_of() { "$docker" logs "$1" 2>&1 > /dev/null | tr -d '\r'; }
 
 # Start a detached container with a random host port. Extra arguments go to docker run.
 start_container() {
@@ -76,6 +98,21 @@ wait_until_ready() {
   return 1
 }
 
+# Poll until the container exits, for up to 60 seconds. Prints its exit code, or
+# "timeout" if it is still running.
+wait_for_exit() {
+  local state
+  for _ in $(seq 1 120); do
+    state="$("$docker" inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$1" | tr -d '\r')"
+    if [ "${state%% *}" = exited ]; then
+      echo "${state##* }"
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo timeout
+}
+
 # Send a GET request and store the status, headers and body.
 request() {
   local response
@@ -89,15 +126,40 @@ header_value() {
   grep -i "^$1:" <<< "$headers" | head -n 1 | cut -d ' ' -f 2- || true
 }
 
-status_is() { [ "$status" = "$1" ]; }
-json_is() { jq -e "$1" <<< "$body" > /dev/null 2>&1; }
-content_type_is() { [[ "$(header_value content-type)" == "$1"* ]]; }
+is_trace_id() { [[ "$1" =~ ^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$ ]]; }
 
-check() {
-  local description="$1"
-  shift
-  if "$@"; then pass "$description"; else fail "$description (status $status, body: ${body:0:200})"; fi
+# Passes if the last response has the status, a content type that starts with
+# the media type, a valid JSON body and a traceresponse header in the expected
+# format, and the jq filter is true. In the filter, $trace is that header.
+expect_json() {
+  local description="$1" expected_status="$2" media_type="$3" filter="$4"
+  local content_type trace
+  content_type="$(header_value content-type)"
+  trace="$(header_value traceresponse)"
+  if [ "$status" = "$expected_status" ] && [[ "$content_type" == "$media_type"* ]] && is_trace_id "$trace" \
+    && jq -e --arg trace "$trace" "$filter" <<< "$body" > /dev/null 2>&1; then
+    pass "$description"
+  else
+    fail "$description (status $status, content type ${content_type:-none}, traceresponse ${trace:-none}, body: ${body:0:200})"
+  fi
 }
+
+# Passes if the last response has the status, content type and exact text body.
+expect_text() {
+  local description="$1" expected_status="$2" media_type="$3" expected_body="$4"
+  local content_type
+  content_type="$(header_value content-type)"
+  if [ "$status" = "$expected_status" ] && [[ "$content_type" == "$media_type"* ]] && [ "$body" = "$expected_body" ]; then
+    pass "$description"
+  else
+    fail "$description (status $status, content type ${content_type:-none}, body: ${body:0:200})"
+  fi
+}
+
+# At least one line, and every line is a JSON object.
+all_json() { [ -n "$1" ] && jq -e -s 'length > 0 and all(type == "object")' <<< "$1" > /dev/null 2>&1; }
+contains() { grep -qF -- "$2" <<< "$1"; }
+lacks() { ! grep -qF -- "$2" <<< "$1"; }
 
 # --- Main container -----------------------------------------------------------
 
@@ -112,64 +174,63 @@ check "image user is set and is not root ($user)" test -n "$user" -a "$user" != 
 check "process runs as a non-root UID ($uid)" test -n "$uid" -a "$uid" != 0 -a "$uid" != root
 
 request "$url/"
-if status_is 200 && json_is '. == {"status":"ok","app":"HelloApi","framework":".NET"}'; then
-  pass "GET / returns the status contract"
-else fail "GET / returns the status contract"; fi
+expect_json "GET / returns the status contract" 200 application/json \
+  '. == {"status":"ok","app":"HelloApi","framework":".NET"}'
 
 request "$url/api/hello"
-if status_is 200 && json_is '.message == "Hello from Tommy in Nairobi! 🚀 Powered by .NET 10"'; then
-  pass "GET /api/hello returns the default greeting"
-else fail "GET /api/hello returns the default greeting"; fi
-trace_pattern='^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'
-if [[ "$(header_value traceresponse)" =~ $trace_pattern ]]; then
-  pass "responses include a traceresponse header"
-else fail "responses include a traceresponse header"; fi
+expect_json "GET /api/hello returns the default greeting" 200 application/json \
+  '.message == "Hello from Tommy in Nairobi! 🚀 Powered by .NET 10"'
 
 request "$url/api/hello?name=Zo%C3%AB"
-if status_is 200 && json_is '.message == "Hello, Zoë!"'; then
-  pass "GET /api/hello?name=Zoë returns a personalised greeting"
-else fail "GET /api/hello?name=Zoë returns a personalised greeting"; fi
+expect_json "GET /api/hello?name=Zoë returns a personalised greeting" 200 application/json \
+  '.message == "Hello, Zoë!"'
 
 request "$url/api/hello?name=SmokeTestPrivateName"
-check "personalised request succeeds" status_is 200
+expect_json "personalised request succeeds" 200 application/json '.message == "Hello, SmokeTestPrivateName!"'
 
 request "$url/api/hello?name=%20"
-if status_is 400 && content_type_is application/problem+json && json_is '.errors.name | length > 0'; then
-  pass "invalid name returns 400 validation Problem Details"
-else fail "invalid name returns 400 validation Problem Details"; fi
-check "Problem Details traceId matches traceresponse" json_is ".traceId == \"$(header_value traceresponse)\""
+# shellcheck disable=SC2016 # $trace is a jq variable.
+expect_json "invalid name returns 400 Problem Details with the request's trace ID" 400 application/problem+json \
+  '.status == 400 and (.errors.name | length > 0) and .traceId == $trace'
 
 for path in /health/live /health/ready; do
   request "$url$path"
-  if status_is 200 && [ "$body" = Healthy ]; then pass "GET $path returns Healthy"; else fail "GET $path returns Healthy"; fi
+  expect_text "GET $path returns Healthy" 200 text/plain Healthy
 done
 
 for path in /swagger /swagger/index.html /openapi/v1.json; do
   request "$url$path"
-  check "$path is not available in Production" status_is 404
+  check "$path is not available in Production" test "$status" = 404
 done
 
 request "$url/does-not-exist"
-if status_is 404 && content_type_is application/problem+json && ! grep -qiE 'exception|stack|   at ' <<< "$body"; then
-  pass "unknown route returns 404 Problem Details without internal details"
-else fail "unknown route returns 404 Problem Details without internal details"; fi
+# shellcheck disable=SC2016 # $trace is a jq variable.
+expect_json "unknown route returns 404 Problem Details without internal details" 404 application/problem+json \
+  '.status == 404 and (.title | type == "string") and .traceId == $trace
+   and (tostring | test("exception|stack trace|   at "; "i") | not)'
 
-logs="$("$docker" logs "$main" 2>&1 | tr -d '\r')"
-if jq -e . <<< "$logs" > /dev/null 2>&1; then pass "every log line is JSON"; else fail "every log line is JSON"; fi
-if grep -q "Hosting environment: Production" <<< "$logs"; then
-  pass "logs report the Production environment"
-else fail "logs report the Production environment"; fi
+logs="$(stdout_of "$main")"
+check "every log line is JSON" all_json "$logs"
+check "logs report the Production environment" contains "$logs" "Hosting environment: Production"
 request_log='select(.Category == "Microsoft.AspNetCore.HttpLogging.HttpLoggingMiddleware" and .State.Path == "/api/hello" and .State.StatusCode == 200)'
-if jq -e "$request_log" <<< "$logs" > /dev/null; then
+if jq -e "$request_log" <<< "$logs" > /dev/null 2>&1; then
   pass "requests are logged with path and status code"
 else fail "requests are logged with path and status code"; fi
-if ! grep -q SmokeTestPrivateName <<< "$logs"; then
-  pass "personalised names are not logged"
-else fail "personalised names are not logged"; fi
+check "personalised names are not logged" lacks "$logs" SmokeTestPrivateName
+
+# A second app in the main container's network namespace finds port 8080 in use.
+clash="$run_id-port-in-use"
+containers+=("$clash")
+"$docker" run --detach --name "$clash" --network "container:$main" \
+  --read-only --cap-drop ALL --security-opt no-new-privileges "$image" > /dev/null
+clash_exit="$(wait_for_exit "$clash")"
+check "a port in use stops the app with exit code 1 (got $clash_exit)" test "$clash_exit" = 1
+check "a port in use is reported on standard error" contains "$(stderr_of "$clash")" "address already in use"
 
 "$docker" stop --time 10 "$main" > /dev/null
-exit_code="$("$docker" inspect --format '{{.State.ExitCode}}' "$main" | tr -d '\r')"
-if [ "$exit_code" = 0 ] && grep -q "Application is shutting down" <<< "$("$docker" logs "$main" 2>&1)"; then
+exit_code="$(wait_for_exit "$main")"
+if [ "$exit_code" = 0 ] && contains "$(stdout_of "$main")" "Application is shutting down" \
+  && [ -z "$(stderr_of "$main")" ]; then
   pass "docker stop shuts the app down cleanly (exit code $exit_code)"
 else fail "docker stop shuts the app down cleanly (exit code $exit_code)"; fi
 
@@ -180,28 +241,49 @@ start_container "$configured" --env "Greeting__DefaultMessage=G'day from the con
 configured_url="$(base_url_of "$configured")"
 if wait_until_ready "$configured" "$configured_url"; then
   request "$configured_url/api/hello"
-  check "Greeting__DefaultMessage overrides the default greeting" json_is '.message == "G'"'"'day from the container"'
+  expect_json "Greeting__DefaultMessage overrides the default greeting" 200 application/json \
+    '.message == "G'"'"'day from the container"'
 else
   fail "container with a configuration override did not become ready"
   show_logs "$configured"
 fi
 
-# --- Invalid configuration ----------------------------------------------------
+# --- Start-up failures ----------------------------------------------------------
 
+# Invalid configuration: exit code 1, a JSON Error log and a standard error message.
 invalid="$run_id-invalid"
 start_container "$invalid" --env "Greeting__DefaultMessage=   "
-invalid_exit="$(timeout 60 "$docker" wait "$invalid" | tr -d '\r' || echo timeout)"
-if [ "$invalid_exit" = 1 ]; then
-  pass "invalid configuration stops the container with exit code 1"
-else fail "invalid configuration stops the container with exit code 1 (got $invalid_exit)"; fi
-invalid_logs="$("$docker" logs "$invalid" 2>&1 | tr -d '\r')"
+invalid_exit="$(wait_for_exit "$invalid")"
+check "invalid configuration stops the app with exit code 1 (got $invalid_exit)" test "$invalid_exit" = 1
 startup_failure='select(.LogLevel == "Error" and .Message == "Hosting failed to start" and (.Exception | contains("OptionsValidationException")))'
-if jq -e . <<< "$invalid_logs" > /dev/null 2>&1 && jq -e "$startup_failure" <<< "$invalid_logs" > /dev/null; then
-  pass "start-up failure is logged as JSON with the validation error"
-else
-  fail "start-up failure is logged as JSON with the validation error"
-  show_logs "$invalid"
-fi
+invalid_logs="$(stdout_of "$invalid")"
+if all_json "$invalid_logs" && jq -e "$startup_failure" <<< "$invalid_logs" > /dev/null 2>&1; then
+  pass "invalid configuration is logged as JSON with the validation error"
+else fail "invalid configuration is logged as JSON with the validation error"; show_logs "$invalid"; fi
+check "invalid configuration is reported on standard error" contains "$(stderr_of "$invalid")" OptionsValidationException
+
+# The same failure with Error logs suppressed is still reported on standard error.
+quiet="$run_id-quiet"
+start_container "$quiet" --env "Greeting__DefaultMessage=   " --env "Logging__LogLevel__Default=Critical"
+quiet_exit="$(wait_for_exit "$quiet")"
+check "invalid configuration with Error logs suppressed exits with code 1 (got $quiet_exit)" test "$quiet_exit" = 1
+check "invalid configuration with Error logs suppressed is reported on standard error" \
+  contains "$(stderr_of "$quiet")" OptionsValidationException
+
+# A malformed appsettings.json fails while the host is being created. The file is
+# copied into a created container, so this container's file system is writable.
+malformed="$run_id-malformed"
+containers+=("$malformed")
+"$docker" create --name "$malformed" --cap-drop ALL --security-opt no-new-privileges "$image" > /dev/null
+settings_dir="$(mktemp -d)"
+printf '{ "Logging": ' > "$settings_dir/appsettings.json"
+tar -C "$settings_dir" -cf - appsettings.json | "$docker" cp - "$malformed:/app"
+rm -rf "$settings_dir"
+"$docker" start "$malformed" > /dev/null
+malformed_exit="$(wait_for_exit "$malformed")"
+check "malformed appsettings.json stops the app with exit code 1 (got $malformed_exit)" test "$malformed_exit" = 1
+check "malformed appsettings.json is reported on standard error" \
+  contains "$(stderr_of "$malformed")" "Failed to load configuration from file '/app/appsettings.json'"
 
 # --- Result -------------------------------------------------------------------
 

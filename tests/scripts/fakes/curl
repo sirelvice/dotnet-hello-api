@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# A stand-in for curl, used by run-tests.sh to run the smoke test without
+# Docker. It returns the responses of a healthy HelloApi container in
+# Production, unless FAKE_FAULT names a fault to inject.
+set -euo pipefail
+
+fault="${FAKE_FAULT:-}"
+url="${!#}"
+fail_on_error=false
+for argument in "$@"; do
+  if [ "$argument" = --fail ]; then fail_on_error=true; fi
+done
+
+trace="00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00"
+port="${url#http://127.0.0.1:}"
+port="${port%%/*}"
+target="/${url#http://127.0.0.1:"$port"/}"
+
+problem() { echo "{\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.5\",\"title\":\"$2\",\"status\":$1,\"traceId\":\"$trace\"}"; }
+
+status=200
+type="application/json; charset=utf-8"
+case "$port:$target" in
+  10001:/) body='{"status":"ok","app":"HelloApi","framework":".NET"}' ;;
+  10001:/api/hello) body='{"message":"Hello from Tommy in Nairobi! 🚀 Powered by .NET 10"}' ;;
+  "10001:/api/hello?name=Zo%C3%AB") body='{"message":"Hello, Zoë!"}' ;;
+  "10001:/api/hello?name=SmokeTestPrivateName") body='{"message":"Hello, SmokeTestPrivateName!"}' ;;
+  "10001:/api/hello?name=%20")
+    status=400
+    type="application/problem+json"
+    body="{\"title\":\"One or more validation errors occurred.\",\"status\":400,\"errors\":{\"name\":[\"Name must not be empty or whitespace.\"]},\"traceId\":\"$trace\"}"
+    ;;
+  10001:/health/live | 10001:/health/ready | 10002:/health/ready) type="text/plain"; body=Healthy ;;
+  10002:/api/hello) body='{"message":"G'"'"'day from the container"}' ;;
+  *) status=404; type="application/problem+json"; body="$(problem 404 "Not Found")" ;;
+esac
+
+case "$fault:$port:$target" in
+  override-status:10002:/api/hello) status=500 ;;
+  greeting-content-type:10001:/api/hello) type="text/plain" ;;
+  not-found-body:10001:/does-not-exist) body=garbage ;;
+  not-found-status-field:10001:/does-not-exist) body="$(problem 500 "Not Found")" ;;
+  "trace-mismatch:10001:/api/hello?name=%20") body="${body/$trace/00-11111111111111111111111111111111-b7ad6b7169203331-00}" ;;
+  no-traceresponse:10001:/) trace="" ;;
+esac
+
+if $fail_on_error && [ "$status" -ge 400 ]; then
+  exit 22
+fi
+printf 'HTTP/1.1 %s Fake\r\nContent-Type: %s\r\n' "$status" "$type"
+if [ -n "$trace" ]; then printf 'traceresponse: %s\r\n' "$trace"; fi
+printf '\r\n%s' "$body"
