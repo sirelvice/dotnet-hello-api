@@ -153,13 +153,14 @@ jobs:
         run: tests/container/smoke-test.sh hello-api:ci
 
       # Writes a CycloneDX SBOM and a Trivy vulnerability report for the image.
-      # Fails if a High or Critical vulnerability has a fix available (exit code 1)
-      # or if the scan itself fails (exit code 2). Unfixed findings are reported.
+      # Fails if a High or Critical vulnerability has a fix available (exit code 1),
+      # or if the scan fails or its reports are incomplete (exit code 2).
+      # Unfixed and lower-severity findings are reported.
       - name: Scan image and generate SBOM
         run: tests/container/scan-image.sh hello-api:ci container-reports
 
       - name: Write scan summary
-        if: ${{ !cancelled() && hashFiles('container-reports/vulnerabilities.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('container-reports/summary.md') != '' }}
         run: |
           {
             echo "## Container scan"
@@ -167,12 +168,7 @@ jobs:
             echo "- Image ID: \`$(docker image inspect hello-api:ci --format '{{.Id}}')\`"
             echo "- SBOM: $(jq '.components | length' container-reports/sbom.cdx.json) components"
             echo
-            echo "| Severity | Fix status | Findings |"
-            echo "| --- | --- | --- |"
-            jq -r '[.Results[].Vulnerabilities[]?]
-              | if length == 0 then "| None | - | 0 |"
-                else group_by(.Severity, .Status) | map("| \(.[0].Severity) | \(.[0].Status) | \(length) |") | .[]
-                end' container-reports/vulnerabilities.json
+            cat container-reports/summary.md
             echo
             echo "The full findings are in the \`container-reports\` artifact."
           } >> "$GITHUB_STEP_SUMMARY"
