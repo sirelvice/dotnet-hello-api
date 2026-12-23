@@ -125,6 +125,14 @@ Each job writes a test summary to the run's summary page, and the Linux job adds
 - `coverage.cobertura.xml`: coverage (Linux only).
 - `vulnerability-audit.json`: the package audit (Linux only).
 
+A repository ruleset protects `main`:
+
+- Changes must go through a pull request. No approval is required, so the owner can merge their own pull requests.
+- The `Build and test (Linux)` and `Build and test (Windows)` checks must pass before merging.
+- Force pushes and branch deletion are blocked.
+
+If you rename the workflow job or a matrix entry, update the required check names in the ruleset as well. Otherwise pull requests will wait for a check that never runs.
+
 The workflow has read-only repository access. Third-party actions are pinned to full commit SHAs, with the release version in a comment. A new push to a pull request cancels that pull request's earlier run. Runs on `main` are never cancelled.
 
 ## Dependency updates
