@@ -19,8 +19,9 @@ Activity.ForceDefaultIdFormat = true;
 // when logging is filtered or not yet configured. It names the cause when it is
 // a known one, and lists the exception types, but never exception messages or
 // stack traces, because messages can contain configuration values. When logging
-// is enabled, the host also logs the full exception. Without this, the runtime aborts the process: exit code 134
-// (SIGABRT), or 139 (SIGSEGV) when the app runs as PID 1 in a container.
+// is enabled, the host also logs the full exception. Without this, the runtime
+// aborts the process: exit code 134 (SIGABRT), or 139 when the app runs as PID 1
+// in a container.
 // HostAbortedException is how build-time tools stop the app after creating the
 // host, so it is not treated as a failure.
 WebApplication app;
