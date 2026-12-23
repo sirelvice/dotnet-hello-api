@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using HelloApi;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace HelloApi.Tests;
@@ -48,9 +50,42 @@ public sealed class ConfigurationTests(HelloApiFactory factory)
     [InlineData("   ")]
     public void Invalid_default_message_fails_at_startup(string message)
     {
-        var configured = WithDefaultMessage(message);
+        var logs = new ErrorLogCollector();
+        var configured = WithDefaultMessage(message)
+            .WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(logs)));
 
-        var exception = Assert.Throws<OptionsValidationException>(() => configured.CreateClient());
-        Assert.Contains(nameof(GreetingOptions.DefaultMessage), exception.Message);
+        // The host always fails to start. WebApplicationFactory usually rethrows the
+        // validation exception, but if the failed host is disposed first it throws
+        // ObjectDisposedException instead, so the exception type is timing-dependent.
+        // The host logs the validation failure before it is disposed, so assert on that.
+        Assert.ThrowsAny<Exception>(() => configured.CreateClient());
+
+        var failure = Assert.Single(logs.Exceptions.OfType<OptionsValidationException>());
+        Assert.Contains(nameof(GreetingOptions.DefaultMessage), failure.Message);
+    }
+
+    /// <summary>Collects exceptions logged at error level or above.</summary>
+    private sealed class ErrorLogCollector : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<Exception> Exceptions { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel) && exception is not null)
+            {
+                Exceptions.Enqueue(exception);
+            }
+        }
+
+        public void Dispose()
+        {
+        }
     }
 }
