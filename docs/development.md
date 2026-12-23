@@ -103,7 +103,7 @@ The script starts containers with a read-only file system, all Linux capabilitie
 - Swagger UI and the OpenAPI document are not served in Production;
 - every log line is JSON, request logs are written, and a name sent in the query string never appears in the logs;
 - the container stops cleanly with `docker stop`;
-- `Greeting__DefaultMessage` changes the greeting, and an invalid value stops the container at start-up.
+- `Greeting__DefaultMessage` changes the greeting, and an invalid value stops the container at start-up with exit code `1` and a JSON error log.
 
 It removes every container it starts, including when a check fails. When a check fails, it prints the container's logs.
 
@@ -116,6 +116,42 @@ CURL=/mnt/c/Windows/System32/curl.exe \
 ```
 
 The smoke test does not replace the automated tests. It checks what only a real container shows: the image, the runtime user, Production configuration and the log output.
+
+## Container scanning
+
+[`tests/container/scan-image.sh`](../tests/container/scan-image.sh) scans a built image with [Trivy](https://trivy.dev/) and writes an SBOM. It needs Docker, Bash, `tar` and `jq`, but not a local Trivy installation:
+
+```bash
+docker build --tag hello-api .
+tests/container/scan-image.sh hello-api container-reports
+```
+
+It writes three files to `container-reports/`, which Git ignores:
+
+- `sbom.cdx.json`: a CycloneDX SBOM of the image.
+- `vulnerabilities.json`: every finding, with its severity and fix status.
+- `vulnerabilities.txt`: the same findings as a table.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The scan ran, and no High or Critical vulnerability has a fix available. |
+| `1` | The scan ran and found High or Critical vulnerabilities with a fix. The script lists them. |
+| `2` | The scan could not run, for example because the vulnerability database could not be downloaded, or its output was unusable. |
+
+Trivy runs from its official image, pinned by digest. The script copies the image under test into the Trivy container with `docker save`, so it mounts no Docker socket or host directory. Each run downloads Trivy's vulnerability database, so it needs internet access. `DOCKER` works as it does for the smoke test.
+
+### Updating Trivy
+
+Dependabot does not update the Trivy image, because it is referenced in a script. To update it, choose a release from the [Trivy releases](https://github.com/aquasecurity/trivy/releases) page, then check the image's signature with [cosign](https://docs.sigstore.dev/cosign/verifying/verify/) before you pin its digest:
+
+```bash
+docker buildx imagetools inspect aquasec/trivy:0.77.0 --format '{{json .Manifest.Digest}}'
+cosign verify aquasec/trivy@sha256:<digest> \
+  --certificate-identity-regexp 'https://github\.com/aquasecurity/trivy/\.github/workflows/.+' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Update `trivy_image` in the script with the version and digest. Use the official image or a verified release binary only. In March 2026, attackers published malicious Trivy releases and moved the tags of Trivy's GitHub Actions ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). This project does not use those actions, and images referenced by digest were not affected.
 
 ## Dependency security
 
@@ -155,7 +191,13 @@ Each job writes a test summary to the run's summary page, and the Linux job adds
 - `coverage.cobertura.xml`: coverage (Linux only).
 - `vulnerability-audit.json`: the package audit (Linux only).
 
-The third job, `Container smoke test`, runs on `ubuntu-24.04`. It builds the image with `docker build`, adds the image size and runtime user to the run's summary page, and runs [`tests/container/smoke-test.sh`](../tests/container/smoke-test.sh). It does not push the image to any registry.
+The third job, `Container smoke test`, runs on `ubuntu-24.04`. It builds the image once with `docker build`, then:
+
+1. Adds the image size and runtime user to the run's summary page.
+2. Runs [`tests/container/smoke-test.sh`](../tests/container/smoke-test.sh).
+3. Runs [`tests/container/scan-image.sh`](../tests/container/scan-image.sh), adds the scan results to the summary page, and uploads the `container-reports` artifact (SBOM and findings), which is kept for 14 days.
+
+The job keeps its original name, which the ruleset requires, although it now also scans the image. It does not push the image to any registry.
 
 A repository ruleset protects `main`:
 
@@ -177,7 +219,7 @@ The workflow has read-only repository access. Third-party actions are pinned to 
 
 Dependabot pull requests are not merged automatically. Each one runs CI and needs review before merging.
 
-Dependabot does not update the SDK version in `global.json`. Update it by hand when you adopt a new SDK release.
+Dependabot does not update the SDK version in `global.json`, or the Trivy image used by the container scan. Update them by hand. For Trivy, see [Updating Trivy](#updating-trivy).
 
 ## Troubleshooting
 

@@ -42,7 +42,22 @@ Both base images are pinned to an exact .NET version and an image digest, so a b
 - It proposes a new digest when Microsoft rebuilds an image for operating system security fixes.
 - It ignores new .NET major versions, because those are planned upgrades.
 
-Each update runs the full CI workflow, including the container smoke test, before it can be merged.
+Each update runs the full CI workflow, including the container smoke test and image scan, before it can be merged.
+
+### Vulnerability scanning and SBOM
+
+CI scans the final runtime image with [Trivy](https://trivy.dev/) after the smoke test, using [`tests/container/scan-image.sh`](../tests/container/scan-image.sh). Trivy reads the image's Ubuntu package records and the .NET `deps.json` files, so the scan covers operating system packages, the .NET and ASP.NET Core runtimes, and the app's NuGet packages.
+
+| Finding | Result |
+| --- | --- |
+| High or Critical, fix available | The job fails |
+| High or Critical, no fix available | Reported, the job passes |
+| Medium, Low or Unknown | Reported, the job passes |
+| Scanner error or unusable report | The job fails, with a separate message |
+
+No findings are ignored. The job also writes a [CycloneDX](https://cyclonedx.org/) software bill of materials (SBOM). The SBOM and the full findings are uploaded as the `container-reports` artifact, kept for 14 days, and summarised on the run's summary page. See [Container scanning](development.md#container-scanning) to run the scan locally.
+
+A passing scan means that Trivy's database had no matching advisory with an available fix at the time of the scan. It does not prove that the image has no vulnerabilities. New advisories can make a later scan fail without any change to the repository. The fix is then normally a base image update.
 
 ## Runtime behaviour
 
@@ -72,7 +87,9 @@ docker run --read-only --cap-drop ALL --security-opt no-new-privileges --publish
 
 `dotnet` runs as the container's main process and receives `SIGTERM` from `docker stop` or the platform. The app finishes in-flight requests, logs `Application is shutting down...` and exits with code `0`.
 
-If configuration is invalid, for example an empty `Greeting__DefaultMessage`, the app stops during start-up and writes the validation error and stack trace to standard error. The exit code is `139` when `dotnet` is process 1, and `134` when the container runs with an init process (`docker run --init`). Platforms should treat any non-zero exit as a failed start.
+If the app cannot start, for example because `Greeting__DefaultMessage` is empty or the port is in use, it logs `Hosting failed to start` at `Error` level with the exception, as JSON. It then exits with code `1`, whether or not `dotnet` is process 1. Platforms should treat any non-zero exit as a failed start.
+
+Before this was handled, the start-up exception was unhandled and the .NET runtime aborted the process. That ended with `SIGABRT` (exit code `134`) outside a container or with `docker run --init`. As process 1 it ended with `SIGSEGV` (exit code `139`): Linux does not deliver a default-action signal that process 1 sends to itself, so glibc's `abort()` falls back to an illegal instruction. A crash during normal operation would still end this way. Running the container with `--init` makes such exit codes match the usual signal numbers.
 
 ## Configuration
 
@@ -167,5 +184,6 @@ The app does not export traces to a tracing system. The IDs are for correlating 
 - No HTTPS inside the container. TLS must be terminated in front of it.
 - No container `HEALTHCHECK`. Use platform health probes.
 - No trace or metrics export, and no external monitoring.
-- No published container image. Build the image from source.
+- No published container image. Build the image from source. Images are not signed and have no registry attestations.
+- Images are built and tested for `linux/amd64` only.
 - Readiness and liveness are identical until the app has a dependency to check.

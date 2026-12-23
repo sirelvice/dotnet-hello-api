@@ -66,7 +66,7 @@ The name is returned as JSON text, so the API does not HTML-encode it. Clients t
 
 #### Unicode in responses
 
-The default JSON serialiser escapes non-ASCII characters. On the wire, the rocket emoji in the default greeting is sent as `🚀`. JSON parsers decode this to the original character, so clients should compare decoded values rather than raw response text.
+The default JSON serialiser escapes non-ASCII characters. On the wire, the rocket emoji in the default greeting is sent as `\uD83D\uDE80`. JSON parsers decode this to the original character, so clients should compare decoded values rather than raw response text.
 
 ### `GET /health/live` and `GET /health/ready`
 
@@ -142,7 +142,7 @@ Any standard ASP.NET Core configuration provider can set it, including `appsetti
 }
 ```
 
-The settings are validated when the application starts. `DefaultMessage` must not be empty or whitespace and must be 200 characters or fewer. If validation fails, the application stops with an `OptionsValidationException` instead of serving incorrect responses.
+The settings are validated when the application starts. `DefaultMessage` must not be empty or whitespace and must be 200 characters or fewer, counted in UTF-16 code units, so an emoji counts as two. If validation fails, the application logs the `OptionsValidationException` and exits with code `1` instead of serving incorrect responses.
 
 ## OpenAPI and Swagger UI
 
