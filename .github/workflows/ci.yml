@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel superseded pull request runs. Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  build-and-test:
+    name: Build and test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux also runs the checks whose results do not depend on the OS.
+          - name: Linux
+            os: ubuntu-24.04
+            primary: true
+          - name: Windows
+            os: windows-2025
+            primary: false
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET SDK from global.json
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Show .NET SDK information
+        run: dotnet --info
+
+      # NuGet audit runs during restore. Directory.Build.props treats warnings as
+      # errors, so a known vulnerable direct or transitive package fails this step.
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build (Release)
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Verify formatting
+        if: matrix.primary
+        run: dotnet format --verify-no-changes --no-restore
+
+      - name: Audit packages for known vulnerabilities
+        if: matrix.primary
+        run: |
+          mkdir -p TestResults
+          dotnet package list --vulnerable --include-transitive --no-restore
+          dotnet package list --vulnerable --include-transitive --no-restore --format json > TestResults/vulnerability-audit.json
+          jq -e '
+            [.projects[]?.frameworks[]? | (.topLevelPackages // []) + (.transitivePackages // []) | .[] | select(.vulnerabilities)] as $vulnerable
+            | ($vulnerable | length) == 0 and ((.problems // []) | length) == 0
+          ' TestResults/vulnerability-audit.json > /dev/null
+
+      - name: Test
+        run: >
+          dotnet test
+          --configuration Release
+          --no-build
+          --results-directory TestResults
+          --report-xunit-trx --report-xunit-trx-filename test-results.trx
+          --report-xunit-markdown --report-xunit-markdown-filename test-results.md
+          ${{ matrix.primary && '--coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml --coverage-settings tests/HelloApi.Tests/CodeCoverage.xml' || '' }}
+
+      - name: Write job summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## ${{ matrix.name }}"
+            if [ -f TestResults/test-results.md ]; then
+              cat TestResults/test-results.md
+            else
+              echo "No test report was produced."
+            fi
+            if [ -f TestResults/coverage.cobertura.xml ]; then
+              echo
+              echo "### Code coverage"
+              python3 - <<'EOF'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("TestResults/coverage.cobertura.xml").getroot()
+          for label, kind in (("Lines", "lines"), ("Branches", "branches")):
+              covered, valid = int(root.get(f"{kind}-covered")), int(root.get(f"{kind}-valid"))
+              rate = covered / valid * 100 if valid else 0
+              print(f"- {label}: {rate:.1f}% ({covered} of {valid})")
+          EOF
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.name }}
+          path: |
+            TestResults/*.trx
+            TestResults/*.md
+            TestResults/*.cobertura.xml
+            TestResults/vulnerability-audit.json
+          if-no-files-found: warn
+          retention-days: 14
