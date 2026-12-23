@@ -151,3 +151,37 @@ jobs:
       # container logs if a check fails, and removes every container it created.
       - name: Run smoke tests
         run: tests/container/smoke-test.sh hello-api:ci
+
+      # Writes a CycloneDX SBOM and a Trivy vulnerability report for the image.
+      # Fails if a High or Critical vulnerability has a fix available (exit code 1)
+      # or if the scan itself fails (exit code 2). Unfixed findings are reported.
+      - name: Scan image and generate SBOM
+        run: tests/container/scan-image.sh hello-api:ci container-reports
+
+      - name: Write scan summary
+        if: ${{ !cancelled() && hashFiles('container-reports/vulnerabilities.json') != '' }}
+        run: |
+          {
+            echo "## Container scan"
+            echo
+            echo "- Image ID: \`$(docker image inspect hello-api:ci --format '{{.Id}}')\`"
+            echo "- SBOM: $(jq '.components | length' container-reports/sbom.cdx.json) components"
+            echo
+            echo "| Severity | Fix status | Findings |"
+            echo "| --- | --- | --- |"
+            jq -r '[.Results[].Vulnerabilities[]?]
+              | if length == 0 then "| None | - | 0 |"
+                else group_by(.Severity, .Status) | map("| \(.[0].Severity) | \(.[0].Status) | \(length) |") | .[]
+                end' container-reports/vulnerabilities.json
+            echo
+            echo "The full findings are in the \`container-reports\` artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload scan reports
+        if: ${{ !cancelled() && hashFiles('container-reports/*') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-reports
+          path: container-reports/
+          if-no-files-found: error
+          retention-days: 14
