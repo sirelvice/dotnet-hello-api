@@ -51,7 +51,7 @@ curl "http://localhost:5136/api/hello?name=Alex"
 # {"message":"Hello, Alex!"}
 ```
 
-A `name` is trimmed and must be 1 to 100 characters with no control characters. An invalid name returns `400 Bad Request` with validation details:
+A `name` must be supplied once and must not contain control characters. Surrounding whitespace is trimmed, and the result must be 1 to 100 characters. An invalid name returns `400 Bad Request` with validation details:
 
 ```bash
 curl -i "http://localhost:5136/api/hello?name=%20"

@@ -53,10 +53,12 @@ With `name`, it returns a personalised greeting. For example, `GET /api/hello?na
 
 When `name` is present, the API:
 
-1. Removes leading and trailing whitespace.
-2. Rejects the name if nothing is left. This includes `?name=` with no value.
-3. Rejects the name if it is longer than 100 characters. Length is counted in Unicode scalar values, so a character outside the Basic Multilingual Plane (such as `𠀀`) counts as one character.
-4. Rejects the name if it contains a control character (Unicode category `Cc`), such as a tab, newline or null character, anywhere inside it.
+1. Rejects the request if `name` appears more than once, for example `?name=Alex&name=Sam`.
+2. Rejects the name if it contains a control character (Unicode category `Cc`), such as a tab, newline or null character. This check runs before trimming, so a leading or trailing newline is rejected rather than removed.
+3. Rejects the name if it contains a bidirectional formatting character (`U+061C`, `U+200E`, `U+200F`, `U+202A` to `U+202E` or `U+2066` to `U+2069`). These characters can change how surrounding text is displayed.
+4. Removes leading and trailing whitespace, including non-breaking and ideographic spaces.
+5. Rejects the name if nothing is left. This includes `?name=` with no value.
+6. Rejects the name if it is longer than 100 characters. Length is counted in Unicode scalar values, so a character outside the Basic Multilingual Plane (such as `𠀀`) counts as one character.
 
 Any other characters are allowed, including letters from any script, spaces, apostrophes and hyphens. For example, `José`, `O'Brien`, `Mary-Jane`, `Nguyễn Văn An` and `李小龍` are all valid.
 

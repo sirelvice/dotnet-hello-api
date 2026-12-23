@@ -31,8 +31,9 @@ public static class HelloEndpoints
     internal static Ok<StatusResponse> GetStatus() => TypedResults.Ok(s_status);
 
     internal static Results<Ok<GreetingResponse>, ValidationProblem> GetGreeting(
+        HttpRequest request,
         IOptions<GreetingOptions> options,
-        [Description("Optional name to greet. Surrounding whitespace is trimmed; 1 to 100 characters, no control characters.")]
+        [Description("Optional name to greet, supplied once. Must not contain control or bidirectional formatting characters. Surrounding whitespace is trimmed; the result must be 1 to 100 characters.")]
         string? name = null)
     {
         if (name is null)
@@ -40,8 +41,11 @@ public static class HelloEndpoints
             return TypedResults.Ok(new GreetingResponse(options.Value.DefaultMessage));
         }
 
-        var trimmed = name.Trim();
-        var error = ValidateName(trimmed);
+        // Minimal API binding joins repeated values with commas, so check the raw query.
+        var error = request.Query["name"].Count > 1
+            ? "Name must be supplied only once."
+            : ValidateName(name);
+
         if (error is not null)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
@@ -50,11 +54,19 @@ public static class HelloEndpoints
             });
         }
 
-        return TypedResults.Ok(new GreetingResponse($"Hello, {trimmed}!"));
+        return TypedResults.Ok(new GreetingResponse($"Hello, {name.Trim()}!"));
     }
 
-    private static string? ValidateName(string trimmed)
+    private static string? ValidateName(string name)
     {
+        // Check the untrimmed value so that control characters such as a trailing
+        // newline are rejected rather than silently trimmed away.
+        if (name.Any(c => char.IsControl(c) || IsBidiControl(c)))
+        {
+            return "Name must not contain control or bidirectional formatting characters.";
+        }
+
+        var trimmed = name.Trim();
         if (trimmed.Length == 0)
         {
             return "Name must not be empty or whitespace.";
@@ -67,11 +79,13 @@ public static class HelloEndpoints
             return $"Name must be {MaxNameLength} characters or fewer.";
         }
 
-        if (trimmed.Any(char.IsControl))
-        {
-            return "Name must not contain control characters.";
-        }
-
         return null;
     }
+
+    // Unicode Bidi_Control characters. They can reorder how surrounding text is
+    // displayed, so they are not accepted in a value that is echoed back.
+    private static bool IsBidiControl(char c) =>
+        c is '؜' or '‎' or '‏'
+            or (>= '‪' and <= '‮')
+            or (>= '⁦' and <= '⁩');
 }

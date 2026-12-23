@@ -41,10 +41,21 @@ public sealed class GreetingTests(WebApplicationFactory<Program> factory)
         await AssertGreetingAsync(await GetGreetingAsync("Alex"), "Hello, Alex!");
     }
 
-    [Fact]
-    public async Task Name_surrounding_whitespace_is_trimmed()
+    [Theory]
+    [InlineData("  Alex  ")]
+    [InlineData("\u00A0Alex\u3000")]
+    public async Task Name_surrounding_whitespace_is_trimmed(string name)
     {
-        await AssertGreetingAsync(await GetGreetingAsync("  Alex \t"), "Hello, Alex!");
+        await AssertGreetingAsync(await GetGreetingAsync(name), "Hello, Alex!");
+    }
+
+    [Theory]
+    [InlineData("?name=Alex&name=Sam")]
+    [InlineData("?name=Alex&name=")]
+    [InlineData("?name=Alex&NAME=Sam")]
+    public async Task Repeated_name_is_rejected(string query)
+    {
+        await AssertNameRejectedAsync(await _client.GetAsync($"/api/hello{query}", Ct));
     }
 
     [Theory]
@@ -65,7 +76,7 @@ public sealed class GreetingTests(WebApplicationFactory<Program> factory)
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    [InlineData("   \t  ")]
+    [InlineData("\u00A0\u3000")]
     public async Task Empty_or_whitespace_name_is_rejected(string name)
     {
         await AssertNameRejectedAsync(await GetGreetingAsync(name));
@@ -111,7 +122,21 @@ public sealed class GreetingTests(WebApplicationFactory<Program> factory)
     [InlineData("Al\u001Bex")]
     [InlineData("Al\u007Fex")]
     [InlineData("Al\u0085ex")]
-    public async Task Name_with_control_characters_is_rejected(string name)
+    [InlineData("\nAlex")]
+    [InlineData("Alex\r\n")]
+    [InlineData("\tAlex\t")]
+    [InlineData("  Alex\u0000  ")]
+    public async Task Name_with_control_characters_is_rejected_before_or_after_trimming(string name)
+    {
+        await AssertNameRejectedAsync(await GetGreetingAsync(name));
+    }
+
+    [Theory]
+    [InlineData("\u202EAlex")]
+    [InlineData("Al\u2066ex\u2069")]
+    [InlineData("Alex\u200F")]
+    [InlineData("\u061CAlex")]
+    public async Task Name_with_bidirectional_formatting_characters_is_rejected(string name)
     {
         await AssertNameRejectedAsync(await GetGreetingAsync(name));
     }
