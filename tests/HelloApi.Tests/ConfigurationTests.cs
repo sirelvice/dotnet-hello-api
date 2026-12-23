@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using HelloApi;
@@ -50,7 +49,7 @@ public sealed class ConfigurationTests(HelloApiFactory factory)
     [InlineData("   ")]
     public void Invalid_default_message_fails_at_startup(string message)
     {
-        var logs = new ErrorLogCollector();
+        var logs = new LogCollector();
         var configured = WithDefaultMessage(message)
             .WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(logs)));
 
@@ -60,32 +59,7 @@ public sealed class ConfigurationTests(HelloApiFactory factory)
         // The host logs the validation failure before it is disposed, so assert on that.
         Assert.ThrowsAny<Exception>(() => configured.CreateClient());
 
-        var failure = Assert.Single(logs.Exceptions.OfType<OptionsValidationException>());
+        var failure = Assert.Single(logs.Entries.Select(e => e.Exception).OfType<OptionsValidationException>());
         Assert.Contains(nameof(GreetingOptions.DefaultMessage), failure.Message);
-    }
-
-    /// <summary>Collects exceptions logged at error level or above.</summary>
-    private sealed class ErrorLogCollector : ILoggerProvider, ILogger
-    {
-        public ConcurrentQueue<Exception> Exceptions { get; } = new();
-
-        public ILogger CreateLogger(string categoryName) => this;
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            if (IsEnabled(logLevel) && exception is not null)
-            {
-                Exceptions.Enqueue(exception);
-            }
-        }
-
-        public void Dispose()
-        {
-        }
     }
 }

@@ -1,0 +1,169 @@
+# Deployment
+
+This guide describes how the HelloApi container behaves and what it expects from the environment it runs in. To build and run the container for the first time, see [Getting started](getting-started.md).
+
+## Deployment assumptions
+
+HelloApi is a single stateless service. It is designed to run:
+
+- As a container, one or more instances, with no shared state between them.
+- Behind a reverse proxy, load balancer or hosting platform that terminates TLS and forwards plain HTTP to the container on port 8080.
+- With health checks and log collection provided by the platform.
+
+It has no database, cache, authentication, CORS policy or rate limiting. Add them only when a real requirement appears, and add a readiness check for any new dependency.
+
+## Container image
+
+The [Dockerfile](../Dockerfile) has two stages:
+
+| Stage | Base image | Purpose |
+| --- | --- | --- |
+| `build` | `mcr.microsoft.com/dotnet/sdk:10.0.405-noble` | Restores and publishes the app in Release |
+| `final` | `mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled` | Runs the published app |
+
+The runtime image is an [Ubuntu chiseled](https://learn.microsoft.com/dotnet/core/docker/container-images#scenario-based-images) image. It contains only the .NET runtime, ASP.NET Core and the libraries they need. It has no shell, package manager, `curl` or `wget`. The final image contains the published app only, with no SDK or source code.
+
+The chiseled image does not include ICU, so the runtime uses invariant globalisation (`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true`). The app does not use culture-specific formatting, and the container smoke tests include an international name.
+
+### Build security
+
+The build stage copies `Directory.Build.props`, so the image build uses the same rules as CI:
+
+- NuGet audit checks direct and transitive packages.
+- Warnings are treated as errors, so a package with a known vulnerability fails `docker build`.
+
+The [`.dockerignore`](../.dockerignore) file allows only the build settings and `src/HelloApi` into the build context. Git metadata, tests, documentation and local build output are excluded. The image contains no credentials or secrets.
+
+### Image updates
+
+Both base images are pinned to an exact .NET version and an image digest, so a build always uses the same images. [Dependabot](../.github/dependabot.yml) checks the Dockerfile weekly:
+
+- It proposes new .NET 10 patch versions of both images together.
+- It proposes a new digest when Microsoft rebuilds an image for operating system security fixes.
+- It ignores new .NET major versions, because those are planned upgrades.
+
+Each update runs the full CI workflow, including the container smoke test, before it can be merged.
+
+## Runtime behaviour
+
+| Setting | Value | Set by |
+| --- | --- | --- |
+| Environment | `Production` | ASP.NET Core default when `ASPNETCORE_ENVIRONMENT` is not set |
+| HTTP port | `8080` | `ASPNETCORE_HTTP_PORTS` in the base image |
+| User | `app` (UID 1654) | `USER $APP_UID` in the Dockerfile |
+| Working directory | `/app` | Dockerfile |
+| Entry point | `dotnet HelloApi.dll` | Dockerfile |
+
+In Production:
+
+- Swagger UI (`/swagger`) and the OpenAPI document (`/openapi/v1.json`) return `404`.
+- Error responses are Problem Details with no exception messages or stack traces.
+- Logs are JSON, one object per line.
+
+### Non-root and least privilege
+
+The app runs as the non-root `app` user and never needs root. It writes nothing to disk, so the container runs with a read-only file system. The [smoke test](../tests/container/smoke-test.sh) runs it with these restrictions:
+
+```bash
+docker run --read-only --cap-drop ALL --security-opt no-new-privileges --publish 8080:8080 hello-api
+```
+
+### Start-up and shutdown
+
+`dotnet` runs as the container's main process and receives `SIGTERM` from `docker stop` or the platform. The app finishes in-flight requests, logs `Application is shutting down...` and exits with code `0`.
+
+If configuration is invalid, for example an empty `Greeting__DefaultMessage`, the app stops during start-up and writes the validation error and stack trace to standard error. The exit code is `139` when `dotnet` is process 1, and `134` when the container runs with an init process (`docker run --init`). Platforms should treat any non-zero exit as a failed start.
+
+## Configuration
+
+Every setting can be supplied through standard ASP.NET Core configuration. Use environment variables in containers, with `__` (two underscores) between section names.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `Greeting__DefaultMessage` | `Hello from Tommy in Nairobi! 🚀 Powered by .NET 10` | Default greeting. Must not be empty or whitespace, and at most 200 characters. |
+| `ASPNETCORE_ENVIRONMENT` | `Production` | Hosting environment. Do not use `Development` for public deployments. |
+| `ASPNETCORE_HTTP_PORTS` | `8080` | Port the app listens on inside the container. |
+| `Logging__LogLevel__Default` | `Information` | Minimum log level for app and start-up logs. |
+| `Logging__LogLevel__Microsoft.AspNetCore.HttpLogging` | `Information` | Request log level. Set to `Warning` to turn the request log off. |
+| `Logging__Console__FormatterName` | `json` | Console log format: `json`, or `simple` for readable text. |
+
+For example:
+
+```bash
+docker run --rm --publish 8080:8080 \
+  --env "Greeting__DefaultMessage=G'day from Docker" \
+  --env Logging__LogLevel__Default=Warning \
+  hello-api
+```
+
+`AllowedHosts` is `*`, so the app accepts any `Host` header. If the app is exposed without a proxy that checks host names, set `AllowedHosts` to the expected host names, for example `AllowedHosts=api.example.com`.
+
+## TLS and forwarded headers
+
+The container serves plain HTTP only. Public deployments should terminate TLS at a reverse proxy, load balancer or hosting platform, and forward requests to port 8080 over a private network.
+
+The app does not process `X-Forwarded-*` headers, because it does not generate absolute URLs, redirect to HTTPS or make decisions based on the client IP address. Add the ASP.NET Core forwarded headers middleware if a future feature needs the original scheme, host or client address.
+
+## Health monitoring
+
+| Endpoint | Meaning | Healthy | Unhealthy |
+| --- | --- | --- | --- |
+| `GET /health/live` | The process is running and can handle requests. Runs no checks. | `200 Healthy` | No response |
+| `GET /health/ready` | The app is ready for traffic. Runs every check tagged `ready`. | `200 Healthy` | `503 Unhealthy` |
+
+The app has no external dependencies yet, so it has no readiness checks and both endpoints return the same result. Readiness becomes different when a dependency, such as a database, is added with a health check tagged `ready`. The platform should then stop sending traffic to an instance that is not ready, but should only restart an instance that fails liveness.
+
+Health responses are plain text (`Healthy`, `Degraded` or `Unhealthy`) and never include check names, descriptions or exception details. They are not cached and are not written to the request log, so frequent probes do not fill the logs.
+
+### Container health checks
+
+The Dockerfile has no `HEALTHCHECK` instruction. A `HEALTHCHECK` runs inside the container, and the chiseled image has no shell, `curl` or `wget` to call the endpoint. Adding a probing tool would increase the image size and attack surface. Use the platform's HTTP health probes instead, pointing at `/health/live` and `/health/ready` on port 8080.
+
+To check a running container from the host:
+
+```bash
+curl --fail http://localhost:8080/health/ready
+```
+
+## Logs and request correlation
+
+The app writes logs to standard output, where the container platform collects them. In Production each line is a JSON object with a UTC timestamp, level, category, message, structured values and scopes.
+
+The app logs:
+
+- **Start-up and shutdown:** the listening address, environment and shutdown.
+- **Requests:** one `Information` entry per request, with the method, path, status code and duration in milliseconds. Health probes are excluded.
+- **Errors:** unhandled exceptions at `Error` level, with the exception.
+
+Every request log and error entry has a scope with `TraceId`, `SpanId`, `RequestId` and `RequestPath`.
+
+The request log never includes query strings, request or response bodies, or headers. Personalised names are passed in the query string, so they are not logged.
+
+ASP.NET Core's own request logs (`Microsoft.AspNetCore.Hosting.Diagnostics`) include the full URL, query string included. `appsettings.json` keeps `Microsoft.AspNetCore` categories at `Warning` to prevent this. Avoid lowering that level in Production. Always run the app from its publish folder, as the container does, so that `appsettings.json` is loaded.
+
+### Trace IDs
+
+Each response has a `traceresponse` header with the request's [W3C trace context](https://www.w3.org/TR/trace-context/) ID:
+
+```text
+traceresponse: 00-f799f47641bdb6b644efa7c80d516d7e-57cf834e54f10b3e-00
+```
+
+The second part is the trace ID. It matches:
+
+- The `TraceId` value in the log scopes for that request.
+- The `traceId` field in Problem Details responses, which has the same full value as the header.
+
+To find the logs for a failed request, take the trace ID from the response and search the logs for it.
+
+If a request has a valid W3C `traceparent` header, for example from a proxy or another service, the app continues that trace and uses its trace ID. An invalid `traceparent` is ignored. Other headers, such as `X-Correlation-Id` or `X-Request-Id`, are neither used nor echoed back.
+
+The app does not export traces to a tracing system. The IDs are for correlating responses and logs.
+
+## Limitations
+
+- No HTTPS inside the container. TLS must be terminated in front of it.
+- No container `HEALTHCHECK`. Use platform health probes.
+- No trace or metrics export, and no external monitoring.
+- No published container image. Build the image from source.
+- Readiness and liveness are identical until the app has a dependency to check.

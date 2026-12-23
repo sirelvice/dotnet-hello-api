@@ -1,6 +1,6 @@
 # Development guide
 
-This guide covers building, testing and checking the project locally, and how the CI workflow and dependency updates work. For setup and API usage, see the [README](../README.md).
+This guide covers building, testing and checking the project locally, and how the CI workflow and dependency updates work. To run the API or its container, see [Getting started](getting-started.md). For production settings, see [Deployment](deployment.md).
 
 Run all commands from the repository root.
 
@@ -87,6 +87,36 @@ dnx dotnet-reportgenerator-globaltool -- \
 
 Then open `TestResults/coverage-report/index.html`. The project sets no minimum coverage threshold.
 
+## Container verification
+
+The [`Dockerfile`](../Dockerfile) builds a production image. [`tests/container/smoke-test.sh`](../tests/container/smoke-test.sh) runs that image and checks it from outside. You need Docker, Bash, `curl` and `jq`:
+
+```bash
+docker build --tag hello-api .
+tests/container/smoke-test.sh hello-api
+```
+
+The script starts containers with a read-only file system, all Linux capabilities dropped and `no-new-privileges`. It publishes them on a random local port, so it does not conflict with anything already using port 8080. It checks that:
+
+- the process runs as a non-root user;
+- the endpoints, health checks, Problem Details and `traceresponse` header behave as documented;
+- Swagger UI and the OpenAPI document are not served in Production;
+- every log line is JSON, request logs are written, and a name sent in the query string never appears in the logs;
+- the container stops cleanly with `docker stop`;
+- `Greeting__DefaultMessage` changes the greeting, and an invalid value stops the container at start-up.
+
+It removes every container it starts, including when a check fails. When a check fails, it prints the container's logs.
+
+To use a different Docker or curl executable, set `DOCKER` or `CURL`. For example, on WSL without Docker Desktop's WSL integration:
+
+```bash
+DOCKER="/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" \
+CURL=/mnt/c/Windows/System32/curl.exe \
+  tests/container/smoke-test.sh hello-api
+```
+
+The smoke test does not replace the automated tests. It checks what only a real container shows: the image, the runtime user, Production configuration and the log output.
+
 ## Dependency security
 
 [`Directory.Build.props`](../Directory.Build.props) enables NuGet audit for direct and transitive packages, and treats warnings as errors. If a package with a known vulnerability is in the dependency graph, `dotnet restore` fails with an error such as `NU1903`.
@@ -103,7 +133,7 @@ A clean audit only means that no known advisories match the packages in use. It 
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on pull requests to `main`, on pushes to `main`, and manually from the Actions tab. It has two jobs, which run in parallel:
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests to `main`, on pushes to `main`, and manually from the Actions tab. It has three jobs, which run in parallel. Two build and test the code:
 
 | Step | Linux (`ubuntu-24.04`) | Windows (`windows-2025`) |
 | --- | --- | --- |
@@ -125,13 +155,15 @@ Each job writes a test summary to the run's summary page, and the Linux job adds
 - `coverage.cobertura.xml`: coverage (Linux only).
 - `vulnerability-audit.json`: the package audit (Linux only).
 
+The third job, `Container smoke test`, runs on `ubuntu-24.04`. It builds the image with `docker build`, adds the image size and runtime user to the run's summary page, and runs [`tests/container/smoke-test.sh`](../tests/container/smoke-test.sh). It does not push the image to any registry.
+
 A repository ruleset protects `main`:
 
 - Changes must go through a pull request. No approval is required, so the owner can merge their own pull requests.
-- The `Build and test (Linux)` and `Build and test (Windows)` checks must pass before merging.
+- The `Build and test (Linux)`, `Build and test (Windows)` and `Container smoke test` checks must pass before merging.
 - Force pushes and branch deletion are blocked.
 
-If you rename the workflow job or a matrix entry, update the required check names in the ruleset as well. Otherwise pull requests will wait for a check that never runs.
+If you rename a workflow job or a matrix entry, update the required check names in the ruleset as well. Otherwise pull requests will wait for a check that never runs.
 
 The workflow has read-only repository access. Third-party actions are pinned to full commit SHAs, with the release version in a comment. A new push to a pull request cancels that pull request's earlier run. Runs on `main` are never cancelled.
 
@@ -141,6 +173,7 @@ The workflow has read-only repository access. Third-party actions are pinned to 
 
 - **NuGet packages** in `src/HelloApi` and `tests/HelloApi.Tests`. Minor and patch updates are grouped into a single pull request. Major updates arrive as separate pull requests. Major ASP.NET Core updates are ignored, because they belong to a new .NET release and should be a planned upgrade.
 - **GitHub Actions** used by the workflow, grouped into a single pull request.
+- **Docker base images** in the `Dockerfile`, grouped into a single pull request. The images are pinned by tag and digest, and Dependabot updates both. Major updates are ignored for the same reason as ASP.NET Core.
 
 Dependabot pull requests are not merged automatically. Each one runs CI and needs review before merging.
 
@@ -156,3 +189,5 @@ Dependabot does not update the SDK version in `global.json`. Update it by hand w
 | `Zero tests ran` with exit code 5 | A test option was invalid, for example a `--coverage-settings` path that does not exist. The message above the summary names the option. |
 | Restore fails with `NU1901` to `NU1904` | A package has a known vulnerability. See [Dependency security](#dependency-security). |
 | Formatting check fails | Run `dotnet format`, review the changes and commit them. |
+| `docker: command not found` on WSL | Docker Desktop's WSL integration is turned off. Turn it on in Docker Desktop's settings, or set `DOCKER` as shown in [Container verification](#container-verification). |
+| `docker run` fails with `port is already allocated` | Another program uses port 8080 on your machine. Publish a different host port, for example `--publish 8081:8080`. |

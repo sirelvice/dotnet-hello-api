@@ -1,6 +1,6 @@
 # API reference
 
-This page describes the behaviour of the HelloApi endpoints, error responses and configuration. For setup instructions, see the [README](../README.md).
+This page describes the behaviour of the HelloApi endpoints, error responses and configuration. To run the API, see [Getting started](getting-started.md).
 
 ## Endpoints
 
@@ -68,6 +68,27 @@ The name is returned as JSON text, so the API does not HTML-encode it. Clients t
 
 The default JSON serialiser escapes non-ASCII characters. On the wire, the rocket emoji in the default greeting is sent as `🚀`. JSON parsers decode this to the original character, so clients should compare decoded values rather than raw response text.
 
+### `GET /health/live` and `GET /health/ready`
+
+Health checks for container platforms and load balancers. Both are available in every environment.
+
+| Endpoint | Status | Content type | Body |
+| --- | --- | --- | --- |
+| `/health/live` | `200 OK` | `text/plain` | `Healthy` |
+| `/health/ready` | `200 OK` or `503 Service Unavailable` | `text/plain` | `Healthy`, `Degraded` or `Unhealthy` |
+
+Liveness runs no checks, so it returns `200 Healthy` whenever the app can respond. Readiness runs every check tagged `ready`; the app has none yet, so it currently returns the same result as liveness. Responses include `Cache-Control: no-store, no-cache` and never include check details. See [Health monitoring](deployment.md#health-monitoring) for how to use them.
+
+## Response headers
+
+Every response, including errors, has a `traceresponse` header with the request's [W3C trace context](https://www.w3.org/TR/trace-context/) ID:
+
+```text
+traceresponse: 00-f799f47641bdb6b644efa7c80d516d7e-57cf834e54f10b3e-00
+```
+
+The format is `00-{trace ID}-{span ID}-{flags}`. The same value appears as `traceId` in Problem Details responses, and the trace ID appears in the app's logs for the request. If the request has a valid W3C `traceparent` header, the response uses the caller's trace ID. Other identifiers sent by clients, such as `X-Correlation-Id`, are ignored and not echoed. See [Logs and request correlation](deployment.md#logs-and-request-correlation).
+
 ## Error responses
 
 Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details with the `application/problem+json` content type, provided that the client's `Accept` header allows JSON.
@@ -78,6 +99,8 @@ Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details wi
 | Unknown route | `404` | |
 | Unsupported HTTP method | `405` | The `Allow` header lists the supported methods. |
 | Unhandled exception | `500` | No exception message or stack trace is included. |
+
+Every Problem Details response has a `traceId` field. It has the same value as the response's `traceresponse` header.
 
 Example validation response:
 
