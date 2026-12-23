@@ -1,8 +1,21 @@
+using HelloApi;
+
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddOptions<GreetingOptions>()
+    .Bind(builder.Configuration.GetSection(GreetingOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// Unhandled exceptions and empty error responses (404, 405 and so on) are
+// returned as RFC 9457 Problem Details without exception details.
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
@@ -10,14 +23,6 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "HelloApi v1"));
 }
 
-// Health check
-app.MapGet("/", () => Results.Ok(new { status = "ok", app = "HelloApi", framework = ".NET" }));
-
-// Main endpoint
-app.MapGet("/api/hello", () => Results.Ok(new
-{
-    message = "Hello from Tommy in Nairobi! 🚀 Powered by .NET 10"
-}))
-.WithName("HelloEndpoint");
+app.MapHelloEndpoints();
 
 app.Run();
