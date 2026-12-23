@@ -1,0 +1,10 @@
+# Send only what the image build needs. Everything else, including .git, tests,
+# docs and local build output, stays out of the build context.
+*
+!global.json
+!Directory.Build.props
+!.editorconfig
+!src/HelloApi/
+src/HelloApi/bin/
+src/HelloApi/obj/
+src/HelloApi/Properties/launchSettings.json
