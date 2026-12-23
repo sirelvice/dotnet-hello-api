@@ -128,28 +128,37 @@ header_value() {
 
 is_trace_id() { [[ "$1" =~ ^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$ ]]; }
 
-# Passes if the last response has the status, a content type that starts with
-# the media type, a valid JSON body and a traceresponse header in the expected
-# format, and the jq filter is true. In the filter, $trace is that header.
+# The media type of a Content-Type value, without parameters such as charset,
+# in lower case.
+media_type_of() {
+  local value="${1%%;*}"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  echo "${value,,}"
+}
+
+# Passes if the last response has the status and media type, a body that is
+# exactly one JSON value, a traceresponse header in the expected format, and
+# the jq filter is true for the body. In the filter, $trace is that header.
 expect_json() {
   local description="$1" expected_status="$2" media_type="$3" filter="$4"
   local content_type trace
   content_type="$(header_value content-type)"
   trace="$(header_value traceresponse)"
-  if [ "$status" = "$expected_status" ] && [[ "$content_type" == "$media_type"* ]] && is_trace_id "$trace" \
-    && jq -e --arg trace "$trace" "$filter" <<< "$body" > /dev/null 2>&1; then
+  if [ "$status" = "$expected_status" ] && [ "$(media_type_of "$content_type")" = "$media_type" ] && is_trace_id "$trace" \
+    && jq -e -s --arg trace "$trace" "length == 1 and (.[0] | $filter)" <<< "$body" > /dev/null 2>&1; then
     pass "$description"
   else
     fail "$description (status $status, content type ${content_type:-none}, traceresponse ${trace:-none}, body: ${body:0:200})"
   fi
 }
 
-# Passes if the last response has the status, content type and exact text body.
+# Passes if the last response has the status, media type and exact text body.
 expect_text() {
   local description="$1" expected_status="$2" media_type="$3" expected_body="$4"
   local content_type
   content_type="$(header_value content-type)"
-  if [ "$status" = "$expected_status" ] && [[ "$content_type" == "$media_type"* ]] && [ "$body" = "$expected_body" ]; then
+  if [ "$status" = "$expected_status" ] && [ "$(media_type_of "$content_type")" = "$media_type" ] && [ "$body" = "$expected_body" ]; then
     pass "$description"
   else
     fail "$description (status $status, content type ${content_type:-none}, body: ${body:0:200})"

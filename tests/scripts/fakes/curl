@@ -38,7 +38,9 @@ esac
 case "$fault:$port:$target" in
   override-status:10002:/api/hello) status=500 ;;
   greeting-content-type:10001:/api/hello) type="text/plain" ;;
+  greeting-jsonp:10001:/api/hello) type="application/jsonp" ;;
   not-found-body:10001:/does-not-exist) body=garbage ;;
+  not-found-two-values:10001:/does-not-exist) body="{} $body" ;;
   not-found-status-field:10001:/does-not-exist) body="$(problem 500 "Not Found")" ;;
   "trace-mismatch:10001:/api/hello?name=%20") body="${body/$trace/00-11111111111111111111111111111111-b7ad6b7169203331-00}" ;;
   no-traceresponse:10001:/) trace="" ;;

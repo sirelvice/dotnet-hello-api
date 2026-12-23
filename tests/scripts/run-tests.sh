@@ -123,24 +123,41 @@ nuget "missing report" 2 "$work/does-not-exist.json"
 
 # --- Container smoke test ---------------------------------------------------------
 
+# smoke DESCRIPTION EXPECTED_EXIT_CODE FAULT [FAILED_CHECK]
+# With FAILED_CHECK, also requires that exactly one check failed and that its
+# description starts with FAILED_CHECK, so the fault is caught by the intended
+# check and not by an unrelated one.
 smoke() {
-  local description="$1" expected="$2" fault="$3"
+  local description="$1" expected="$2" fault="$3" failed_check="${4:-}"
   rm -rf "$work/state" && mkdir -p "$work/state"
   expect "smoke: $description" "$expected" env DOCKER="$here/fakes/docker" CURL="$here/fakes/curl" \
     FAKE_STATE="$work/state" FAKE_FAULT="$fault" "$root/tests/container/smoke-test.sh" hello-api:fake
+  if [ -n "$failed_check" ]; then
+    cp "$work/output" "$work/smoke-output"
+    expect "smoke: $description fails only the check \"$failed_check\"" 0 \
+      only_failure "$work/smoke-output" "$failed_check"
+  fi
+}
+
+only_failure() {
+  local failed
+  failed="$(grep '^FAIL: ' "$1" || true)"
+  [ "$(grep -c . <<< "$failed")" = 1 ] && [[ "$failed" == "FAIL: $2"* ]]
 }
 
 smoke "healthy container" 0 ""
-smoke "configured greeting returns 500" 1 override-status
-smoke "greeting is not JSON content" 1 greeting-content-type
-smoke "unknown route body is not JSON" 1 not-found-body
-smoke "unknown route Problem Details has the wrong status" 1 not-found-status-field
-smoke "Problem Details trace ID differs from traceresponse" 1 trace-mismatch
-smoke "traceresponse header is missing" 1 no-traceresponse
-smoke "invalid configuration exits with code 0" 1 invalid-exit-0
-smoke "port in use exits with code 0" 1 clash-exit-0
-smoke "suppressed logging leaves standard error empty" 1 quiet-no-stderr
-smoke "malformed settings exit with code 139" 1 malformed-exit-139
+smoke "configured greeting returns 500" 1 override-status "Greeting__DefaultMessage overrides"
+smoke "greeting is not JSON content" 1 greeting-content-type "GET /api/hello returns the default greeting"
+smoke "greeting media type only starts with application/json" 1 greeting-jsonp "GET /api/hello returns the default greeting"
+smoke "unknown route body is not JSON" 1 not-found-body "unknown route returns 404"
+smoke "unknown route body has two JSON values" 1 not-found-two-values "unknown route returns 404"
+smoke "unknown route Problem Details has the wrong status" 1 not-found-status-field "unknown route returns 404"
+smoke "Problem Details trace ID differs from traceresponse" 1 trace-mismatch "invalid name returns 400"
+smoke "traceresponse header is missing" 1 no-traceresponse "GET / returns the status contract"
+smoke "invalid configuration exits with code 0" 1 invalid-exit-0 "invalid configuration stops the app"
+smoke "port in use exits with code 0" 1 clash-exit-0 "a port in use stops the app"
+smoke "suppressed logging leaves standard error empty" 1 quiet-no-stderr "invalid configuration with Error logs suppressed is reported"
+smoke "malformed settings exit with code 139" 1 malformed-exit-139 "malformed appsettings.json stops the app"
 expect "smoke: missing curl is reported as a missing tool" 2 \
   env DOCKER="$here/fakes/docker" CURL=curl-is-not-installed FAKE_STATE="$work" \
   "$root/tests/container/smoke-test.sh" hello-api:fake
