@@ -1,8 +1,11 @@
 using System.Diagnostics;
+using System.Text.Json;
 using HelloApi;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpLogging;
+using Microsoft.Extensions.Options;
 
 // Always use W3C trace context IDs. Without this, an incoming traceparent that is
 // not a version 00 W3C ID (or a legacy Request-Id header) makes the request's
@@ -13,10 +16,12 @@ Activity.ForceDefaultIdFormat = true;
 // Exit with code 1 and a short message on standard error if the host cannot be
 // created (for example, appsettings.json is malformed) or fails to start or run
 // (for example, invalid options or a port in use). The message is written even
-// when logging is filtered or not yet configured. It has exception types and
-// messages but no stack traces. When logging is enabled, the host also logs the
-// full exception. Without this, the runtime aborts the process: exit code 134
-// (SIGABRT), or 139 (SIGSEGV) when the app runs as PID 1 in a container.
+// when logging is filtered or not yet configured. It names the cause when it is
+// a known one, and lists the exception types, but never exception messages or
+// stack traces, because messages can contain configuration values. When logging
+// is enabled, the host also logs the full exception. Without this, the runtime
+// aborts the process: exit code 134 (SIGABRT), or 139 when the app runs as PID 1
+// in a container.
 // HostAbortedException is how build-time tools stop the app after creating the
 // host, so it is not treated as a failure.
 WebApplication app;
@@ -115,11 +120,34 @@ static WebApplication CreateApp(string[] args)
 
 static int Fail(string reason, Exception exception)
 {
-    Console.Error.WriteLine($"HelloApi {reason}.");
+    var types = new List<string>();
     for (var current = exception; current is not null; current = current.InnerException)
     {
-        Console.Error.WriteLine($"  {current.GetType().FullName}: {current.Message}");
+        types.Add(current.GetType().FullName ?? current.GetType().Name);
     }
 
+    Console.Error.WriteLine($"HelloApi {reason}.");
+    Console.Error.WriteLine($"  Cause: {DescribeCause(exception)}");
+    Console.Error.WriteLine($"  Exception types: {string.Join(" -> ", types)}");
     return 1;
+}
+
+// A fixed description for known start-up failures. The text never includes
+// values from the exception, so it cannot repeat configuration values.
+static string DescribeCause(Exception exception)
+{
+    for (var current = exception; current is not null; current = current.InnerException)
+    {
+        switch (current)
+        {
+            case OptionsValidationException validation:
+                return $"the {validation.OptionsType.Name} settings are invalid.";
+            case AddressInUseException:
+                return "the HTTP port is already in use.";
+            case JsonException:
+                return "a JSON configuration file, such as appsettings.json, is not valid JSON.";
+        }
+    }
+
+    return "not recognised. Exception messages are not shown here because they can contain configuration values.";
 }

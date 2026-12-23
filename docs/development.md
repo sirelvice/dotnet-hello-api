@@ -99,12 +99,13 @@ tests/container/smoke-test.sh hello-api
 The script starts containers with a read-only file system, all Linux capabilities dropped and `no-new-privileges`. It publishes them on a random local port, so it does not conflict with anything already using port 8080. It checks that:
 
 - the process runs as a non-root user;
-- each endpoint returns the documented status, content type and body, including the Problem Details fields, and a `traceresponse` header that matches the body's `traceId`;
+- each endpoint returns the documented status, media type and body, including the Problem Details fields, and a `traceresponse` header that matches the body's `traceId`. A JSON body must be exactly one JSON value;
 - Swagger UI and the OpenAPI document are not served in Production;
 - every log line is JSON, request logs are written, and a name sent in the query string never appears in the logs;
 - the container stops cleanly with `docker stop`: exit code `0`, a shutdown log and nothing on standard error;
 - `Greeting__DefaultMessage` changes the greeting;
-- each start-up failure ends with exit code `1` and a diagnostic on standard error: an invalid greeting (which also writes a JSON error log), a port already in use, an invalid greeting with logging turned down to `Critical`, and a malformed `appsettings.json`.
+- each start-up failure ends with exit code `1` and a diagnostic on standard error: an invalid greeting (which also writes a JSON error log), a port already in use, an invalid greeting with logging turned down to `Critical`, an unsupported log level, and a malformed `appsettings.json`;
+- the diagnostic for an unsupported log level does not repeat the configured value.
 
 It removes every container it starts, including when a check fails. When a check fails, it prints the container's logs.
 
@@ -127,14 +128,14 @@ docker build --tag hello-api .
 tests/container/scan-image.sh hello-api container-reports
 ```
 
-It writes three files to `container-reports/`, which Git ignores:
+It writes four files to `container-reports/`, which Git ignores:
 
 - `sbom.cdx.json`: a CycloneDX SBOM of the image.
 - `vulnerabilities.json`: every finding, with its severity and fix status.
 - `vulnerabilities.txt`: the same findings as a table.
 - `summary.md`: finding counts by severity and fix availability.
 
-Before applying the policy, [`tests/container/check-scan-reports.sh`](../tests/container/check-scan-reports.sh) checks that the reports are usable: the findings must include the Ubuntu packages and the .NET packages, every finding must have an ID, package, installed version, known severity and known status, and the SBOM must be CycloneDX with Debian and NuGet components. A finding counts as fixable if its status is `fixed` or it has a fixed version, whatever its status says.
+Before applying the policy, [`tests/container/check-scan-reports.sh`](../tests/container/check-scan-reports.sh) checks that the reports are usable: the findings must include the Ubuntu packages and the .NET packages, every finding must have an ID, package, installed version, known severity and known status, and the SBOM must be CycloneDX, with a specification version and with Debian and NuGet components. Optional fields may be missing, but a field of the wrong type, such as `false` in place of a list or a fixed version, makes the report unusable. A finding counts as fixable if its status is `fixed` or it has a fixed version, whatever its status says.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -173,7 +174,7 @@ Advisories are published all the time. A restore or CI run that passed yesterday
 
 A clean audit only means that no known advisories match the packages in use. It does not prove that the code or its dependencies have no vulnerabilities.
 
-In CI, the vulnerable package audit writes a JSON report, and [`tests/ci/check-nuget-audit.sh`](../tests/ci/check-nuget-audit.sh) checks it. The job fails if any direct or transitive package is vulnerable (exit code `1`), or if the report is not usable: wrong format version, a missing project, or problems reported by NuGet (exit code `2`).
+In CI, the vulnerable package audit writes a JSON report, and [`tests/ci/check-nuget-audit.sh`](../tests/ci/check-nuget-audit.sh) checks it. The job fails if any direct or transitive package is vulnerable (exit code `1`), or if the report is not usable: wrong format version, a project list that is not exactly this repository's two projects, a field of the wrong type, or problems reported by NuGet (exit code `2`).
 
 ## Verification script tests
 
@@ -185,7 +186,7 @@ tests/scripts/run-tests.sh
 
 - The scan cases change trimmed copies of real Trivy and SBOM reports, for example by removing a field or adding a fixable High finding, and check the exit code of `check-scan-reports.sh`.
 - The NuGet cases run `check-nuget-audit.sh` on clean, vulnerable and problem reports, and on reports with missing structure.
-- The smoke test cases run `smoke-test.sh` against fake `docker` and `curl` commands in [`tests/scripts/fakes`](../tests/scripts/fakes). Each case injects one fault, such as a wrong status or a missing standard error diagnostic, and expects the smoke test to fail.
+- The smoke test cases run `smoke-test.sh` against fake `docker` and `curl` commands in [`tests/scripts/fakes`](../tests/scripts/fakes). Each case injects one fault, such as a wrong status or a missing standard error diagnostic, and expects the smoke test to fail on the check meant to catch that fault, and on no other check.
 
 The script prints one line per case and exits with code `1` if any case fails. When you change one of the checked scripts, add a case that fails without your change.
 

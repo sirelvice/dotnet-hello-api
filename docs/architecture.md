@@ -61,7 +61,7 @@ Endpoints return `TypedResults`, and the handler's return type lists every resul
 
 Settings use standard ASP.NET Core configuration: `appsettings.json`, then `appsettings.{Environment}.json`, then environment variables and command-line arguments.
 
-`GreetingOptions` is bound from the `Greeting` section. Data annotations validate it, and `ValidateOnStart` runs that validation when the host starts. Invalid configuration stops the app before it accepts requests. The host logs the error, `Program.cs` writes a one-line diagnostic to standard error, and the process exits with code `1`.
+`GreetingOptions` is bound from the `Greeting` section. Data annotations validate it, and `ValidateOnStart` runs that validation when the host starts. Invalid configuration stops the app before it accepts requests. The host logs the error, `Program.cs` writes a short diagnostic to standard error, and the process exits with code `1`. The diagnostic has three lines: what failed, the cause, and the exception types. Known causes, such as invalid options, a port in use or malformed JSON settings, get a fixed description. Exception messages are not written there, because they can contain configuration values. See [Start-up and shutdown](deployment.md#start-up-and-shutdown).
 
 ## Errors
 

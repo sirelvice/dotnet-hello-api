@@ -78,6 +78,13 @@ scan_case "SBOM without components" 2 '.' '.components = []'
 scan_case "SBOM without NuGet packages" 2 '.' 'del(.components[] | select((.purl // "") | startswith("pkg:nuget/")))'
 scan_case "SBOM component without a name" 2 '.' 'del(.components[0].name)'
 scan_case "SBOM in another format" 2 '.' '.bomFormat = "SPDX"'
+# A Boolean false must not be read as a missing optional field.
+scan_case "findings set to false" 2 '.Results[0].Vulnerabilities = false'
+scan_case "packages set to false" 2 '.Results[0].Packages = false'
+scan_case "Critical with a fixed version of false" 2 "$(finding CRITICAL affected) | .Results[0].Vulnerabilities[-1].FixedVersion = false"
+scan_case "Critical with an empty fixed version" 0 "$(finding CRITICAL affected) | .Results[0].Vulnerabilities[-1].FixedVersion = \"\""
+scan_case "SBOM with an empty specification version" 2 '.' '.specVersion = ""'
+scan_case "SBOM component purl set to false" 2 '.' '.components[0].purl = false'
 
 mkdir -p "$work/malformed-report" "$work/missing-sbom"
 printf '{"SchemaVersion": 2, "Results": [' > "$work/malformed-report/vulnerabilities.json"
@@ -104,30 +111,54 @@ nuget_from "no projects" 2 '.projects = []'
 nuget_from "missing test project" 2 '.projects |= map(select(.path | endswith("HelloApi.Tests.csproj") | not))'
 nuget_from "unknown report version" 2 '.version = 2'
 nuget_from "Windows paths" 0 '.projects |= map(.path |= gsub("/"; "\\"))'
+nuget_from "unexpected extra project" 2 '.projects += [{"path": "/work/dotnet-hello-api/tools/Extra/Extra.csproj"}]'
+nuget_from "duplicated project" 2 '.projects += [.projects[0]]'
+nuget_from "frameworks set to false" 2 '.projects[0].frameworks = false'
+nuget_from "packages set to false" 2 '.projects[0].frameworks = [{"framework": "net10.0", "topLevelPackages": false}]'
+nuget_from "vulnerabilities set to false" 2 '.projects[0].frameworks = [{"framework": "net10.0", "topLevelPackages": [{"id": "Example", "resolvedVersion": "1.0.0", "vulnerabilities": false}]}]'
+nuget_from "frameworks listed without packages" 0 '.projects[0].frameworks = [{"framework": "net10.0"}]'
 printf '{"version": 1, "projects": [' > "$work/nuget-malformed.json"
 nuget "malformed JSON" 2 "$work/nuget-malformed.json"
 nuget "missing report" 2 "$work/does-not-exist.json"
 
 # --- Container smoke test ---------------------------------------------------------
 
+# smoke DESCRIPTION EXPECTED_EXIT_CODE FAULT [FAILED_CHECK]
+# With FAILED_CHECK, also requires that exactly one check failed and that its
+# description starts with FAILED_CHECK, so the fault is caught by the intended
+# check and not by an unrelated one.
 smoke() {
-  local description="$1" expected="$2" fault="$3"
+  local description="$1" expected="$2" fault="$3" failed_check="${4:-}"
   rm -rf "$work/state" && mkdir -p "$work/state"
   expect "smoke: $description" "$expected" env DOCKER="$here/fakes/docker" CURL="$here/fakes/curl" \
     FAKE_STATE="$work/state" FAKE_FAULT="$fault" "$root/tests/container/smoke-test.sh" hello-api:fake
+  if [ -n "$failed_check" ]; then
+    cp "$work/output" "$work/smoke-output"
+    expect "smoke: $description fails only the check \"$failed_check\"" 0 \
+      only_failure "$work/smoke-output" "$failed_check"
+  fi
+}
+
+only_failure() {
+  local failed
+  failed="$(grep '^FAIL: ' "$1" || true)"
+  [ "$(grep -c . <<< "$failed")" = 1 ] && [[ "$failed" == "FAIL: $2"* ]]
 }
 
 smoke "healthy container" 0 ""
-smoke "configured greeting returns 500" 1 override-status
-smoke "greeting is not JSON content" 1 greeting-content-type
-smoke "unknown route body is not JSON" 1 not-found-body
-smoke "unknown route Problem Details has the wrong status" 1 not-found-status-field
-smoke "Problem Details trace ID differs from traceresponse" 1 trace-mismatch
-smoke "traceresponse header is missing" 1 no-traceresponse
-smoke "invalid configuration exits with code 0" 1 invalid-exit-0
-smoke "port in use exits with code 0" 1 clash-exit-0
-smoke "suppressed logging leaves standard error empty" 1 quiet-no-stderr
-smoke "malformed settings exit with code 139" 1 malformed-exit-139
+smoke "configured greeting returns 500" 1 override-status "Greeting__DefaultMessage overrides"
+smoke "greeting is not JSON content" 1 greeting-content-type "GET /api/hello returns the default greeting"
+smoke "greeting media type only starts with application/json" 1 greeting-jsonp "GET /api/hello returns the default greeting"
+smoke "unknown route body is not JSON" 1 not-found-body "unknown route returns 404"
+smoke "unknown route body has two JSON values" 1 not-found-two-values "unknown route returns 404"
+smoke "unknown route Problem Details has the wrong status" 1 not-found-status-field "unknown route returns 404"
+smoke "Problem Details trace ID differs from traceresponse" 1 trace-mismatch "invalid name returns 400"
+smoke "traceresponse header is missing" 1 no-traceresponse "GET / returns the status contract"
+smoke "invalid configuration exits with code 0" 1 invalid-exit-0 "invalid configuration stops the app"
+smoke "port in use exits with code 0" 1 clash-exit-0 "a port in use stops the app"
+smoke "suppressed logging leaves standard error empty" 1 quiet-no-stderr "invalid configuration with Error logs suppressed is reported"
+smoke "malformed settings exit with code 139" 1 malformed-exit-139 "malformed appsettings.json stops the app"
+smoke "configuration value is echoed on standard error" 1 marker-on-stderr "a rejected configuration value is not echoed"
 expect "smoke: missing curl is reported as a missing tool" 2 \
   env DOCKER="$here/fakes/docker" CURL=curl-is-not-installed FAKE_STATE="$work" \
   "$root/tests/container/smoke-test.sh" hello-api:fake

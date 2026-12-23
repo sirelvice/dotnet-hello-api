@@ -87,9 +87,17 @@ docker run --read-only --cap-drop ALL --security-opt no-new-privileges --publish
 
 `dotnet` runs as the container's main process and receives `SIGTERM` from `docker stop` or the platform. The app finishes in-flight requests, logs `Application is shutting down...` and exits with code `0`.
 
-If the host cannot be created, for example because `appsettings.json` is not valid JSON, the app exits with code `1` before logging is set up. The only output is a diagnostic on standard error, such as `HelloApi could not start: the host could not be created.`, followed by the exception types and messages.
+If the host cannot be created, for example because `appsettings.json` is not valid JSON, the app exits with code `1` before logging is set up. The only output is a diagnostic on standard error:
 
-If the host is created but cannot start, for example because `Greeting__DefaultMessage` is empty or the port is in use, the host logs `Hosting failed to start` at `Error` level with the exception, as JSON. The app also writes `HelloApi stopped: the host failed to start or run.` and the exception messages to standard error, so the cause is visible even if `Error` logs are filtered out. It then exits with code `1`.
+```text
+HelloApi could not start: the host could not be created.
+  Cause: a JSON configuration file, such as appsettings.json, is not valid JSON.
+  Exception types: System.IO.InvalidDataException -> System.FormatException -> System.Text.Json.JsonReaderException
+```
+
+If the host is created but cannot start, for example because `Greeting__DefaultMessage` is empty or the port is in use, the host logs `Hosting failed to start` at `Error` level with the exception, as JSON. The app also writes a diagnostic to standard error, such as `HelloApi stopped: the host failed to start or run.` with `Cause: the HTTP port is already in use.`, so the cause is visible even if `Error` logs are filtered out. It then exits with code `1`.
+
+The diagnostic describes known causes (invalid options, a port in use and malformed JSON settings) with fixed text. For any other failure it says the cause is not recognised and lists only the exception types. It never includes exception messages, because they can contain configuration values: an unsupported log level, for example, is quoted in its exception message. This applies only to the standard error diagnostic. The JSON `Hosting failed to start` log comes from the framework and includes the exception message, so do not assume that logs never contain configuration values.
 
 These cases were verified with the published app and in the container as process 1. An exception that escapes the host while it is running is handled by the same code. Platforms should treat any non-zero exit as a failed start, because the runtime itself can still end the process with another code, for example after a native crash or when killed.
 

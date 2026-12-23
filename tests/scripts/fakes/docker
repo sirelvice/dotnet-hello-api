@@ -20,6 +20,7 @@ role_of() {
     *-invalid) echo invalid ;;
     *-quiet) echo quiet ;;
     *-malformed) echo malformed ;;
+    *-rejected) echo rejected ;;
     *) echo unknown ;;
   esac
 }
@@ -34,6 +35,16 @@ exit_code_of() {
 }
 
 validation_error="Microsoft.Extensions.Options.OptionsValidationException: DataAnnotation validation failed for 'GreetingOptions' members: 'DefaultMessage'"
+
+# The standard error diagnostic: a reason, a cause and the exception types.
+diagnostic() {
+  echo "HelloApi $1." >&2
+  echo "  Cause: $2" >&2
+  echo "  Exception types: $3" >&2
+}
+started="stopped: the host failed to start or run"
+created="could not start: the host could not be created"
+invalid_options="the GreetingOptions settings are invalid."
 
 case "$command" in
   run | create)
@@ -80,23 +91,28 @@ case "$command" in
         echo '{"LogLevel":"Information","Category":"Microsoft.Hosting.Lifetime","Message":"Application is shutting down..."}'
         ;;
       clash)
-        echo "HelloApi stopped: the host failed to start or run." >&2
-        echo "  System.IO.IOException: Failed to bind to address http://[::]:8080: address already in use." >&2
+        diagnostic "$started" "the HTTP port is already in use." \
+          "System.IO.IOException -> Microsoft.AspNetCore.Connections.AddressInUseException -> System.Net.Sockets.SocketException"
         ;;
       invalid)
         echo "{\"LogLevel\":\"Error\",\"Message\":\"Hosting failed to start\",\"Exception\":\"$validation_error\"}"
-        echo "HelloApi stopped: the host failed to start or run." >&2
-        echo "  $validation_error" >&2
+        diagnostic "$started" "$invalid_options" Microsoft.Extensions.Options.OptionsValidationException
         ;;
       quiet)
         if [ "$fault" != quiet-no-stderr ]; then
-          echo "HelloApi stopped: the host failed to start or run." >&2
-          echo "  $validation_error" >&2
+          diagnostic "$started" "$invalid_options" Microsoft.Extensions.Options.OptionsValidationException
         fi
         ;;
       malformed)
-        echo "HelloApi could not start: the host could not be created." >&2
-        echo "  System.IO.InvalidDataException: Failed to load configuration from file '/app/appsettings.json'." >&2
+        diagnostic "$created" "a JSON configuration file, such as appsettings.json, is not valid JSON." \
+          "System.IO.InvalidDataException -> System.FormatException -> System.Text.Json.JsonReaderException"
+        ;;
+      rejected)
+        diagnostic "$created" "not recognised. Exception messages are not shown here because they can contain configuration values." \
+          System.InvalidOperationException
+        if [ "$fault" = marker-on-stderr ]; then
+          echo "  System.InvalidOperationException: Configuration value 'SmokeTestConfigMarker' is not supported." >&2
+        fi
         ;;
     esac
     ;;

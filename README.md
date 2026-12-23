@@ -40,3 +40,7 @@ A small ASP.NET Core Minimal API on .NET 10. It shows practical backend engineer
 ## Background
 
 This project started as a beginner learning capstone and is being developed into a small reference implementation of a .NET backend service. The original write-up is kept in the [learning toolkit](docs/learning-toolkit.md).
+
+## Licence
+
+Released under the [MIT licence](LICENSE).

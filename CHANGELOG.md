@@ -1,13 +1,14 @@
 # Changelog
 
-All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project intends to use [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from its first release.
+All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-No version has been released yet. The changes below describe how the original learning capstone became a reference implementation, and are planned for 1.0.0.
+## [1.0.0] - Unreleased
 
-## [Unreleased]
+The first versioned release. It describes how the original learning capstone became a small reference implementation. The release date will be set when the version is tagged; no version has been published yet.
 
 ### Added
 
+- `GET /` and `GET /api/hello` keep the original capstone response contracts, which characterisation tests protect.
 - Optional `name` query parameter on `GET /api/hello` for a personalised greeting, with Unicode-aware validation. Repeated values, control characters, bidirectional formatting characters, empty values and names over 100 characters return `400`.
 - Typed response contracts (`StatusResponse` and `GreetingResponse`) and an OpenAPI 3.1 document at `/openapi/v1.json`, with operation IDs, summaries and response schemas. Swagger UI remains at `/swagger`. Both are available in Development only.
 - RFC 9457 Problem Details for validation errors, and for unknown routes, unsupported methods and unhandled exceptions when the client accepts JSON. No error response includes exception details.
@@ -16,12 +17,14 @@ No version has been released yet. The changes below describe how the original le
 - One structured log entry per request, with method, path, status code, duration and trace ID. Production logs are JSON. Query strings, headers and bodies are never logged.
 - A `traceresponse` response header with the request's trace context ID, matching the `traceId` in Problem Details and the trace ID in logs. A W3C `traceparent` from the caller is continued when .NET can parse it.
 - A multi-stage Dockerfile that builds a non-root image on the Ubuntu chiseled ASP.NET Core runtime, listening on port 8080 in Production. Base images are pinned by version and digest.
-- Integration tests for the API, configuration, errors, health checks, logging and correlation, with code coverage reporting.
-- GitHub Actions CI on Linux and Windows: restore with NuGet audit, Release build, formatting check, vulnerable package audit, tests and coverage.
-- A container job in CI that builds the image and runs smoke tests against a running container.
-- Container image vulnerability scanning with Trivy, and a CycloneDX SBOM, published as CI artifacts. Fixed High and Critical vulnerabilities fail the build.
+- Integration tests for the API, configuration, errors, health checks, logging and correlation, process-level tests for start-up failures, and code coverage reporting without a coverage threshold.
+- GitHub Actions CI on Linux and Windows: restore with NuGet audit, Release build, formatting check, vulnerable package audit, tests and coverage. The vulnerable package report is validated before it is trusted.
+- A container job in CI that builds the image and runs smoke tests against a running container, including start-up failures and a clean shutdown.
+- Container image vulnerability scanning with Trivy, and a CycloneDX SBOM, published as CI artifacts. The reports are validated before the policy is applied. High and Critical vulnerabilities with an available fix fail the job, as do scanner failures and unusable reports. A passing scan reflects the advisories known at the time and does not prove the image has no vulnerabilities.
+- Regression tests for the CI verification scripts, which run without Docker or network access.
 - Dependabot updates for NuGet packages, GitHub Actions and Docker base images.
 - Getting started, API reference, architecture, deployment, development and release guides.
+- The MIT licence.
 
 ### Changed
 
@@ -32,7 +35,7 @@ No version has been released yet. The changes below describe how the original le
 
 ### Fixed
 
-- The app now exits with code `1` and writes a diagnostic to standard error when its host cannot be created, started or run, for example because of invalid configuration, malformed `appsettings.json` or a port in use. Previously the runtime aborted the process, which ended with exit code `134`, or `139` when running as process 1 in a container.
+- The app now exits with code `1` and writes a diagnostic to standard error when its host cannot be created, started or run, for example because of invalid configuration, malformed `appsettings.json` or a port in use. The diagnostic names known causes and lists exception types, but does not repeat exception messages, which can contain configuration values. Previously the runtime aborted the process, which ended with exit code `134`, or `139` when running as process 1 in a container.
 - Trace identifiers are no longer built from client input. A `traceparent` header in an unsupported format, or a legacy `Request-Id` header, previously had its value copied into the `traceresponse` header, Problem Details and log scopes.
 
 ### Security
