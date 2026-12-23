@@ -54,8 +54,10 @@ public sealed class OriginalContractTests(WebApplicationFactory<Program> factory
         Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
     }
 
+    // The OpenAPI document moved from /swagger/v1/swagger.json to /openapi/v1.json
+    // when Swashbuckle generation was replaced by Microsoft.AspNetCore.OpenApi.
     [Theory]
-    [InlineData("/swagger/v1/swagger.json")]
+    [InlineData("/openapi/v1.json")]
     [InlineData("/swagger/index.html")]
     public async Task Swagger_is_available_in_development(string path)
     {
@@ -67,7 +69,7 @@ public sealed class OriginalContractTests(WebApplicationFactory<Program> factory
     }
 
     [Theory]
-    [InlineData("/swagger/v1/swagger.json")]
+    [InlineData("/openapi/v1.json")]
     [InlineData("/swagger/index.html")]
     public async Task Swagger_is_unavailable_in_production(string path)
     {
