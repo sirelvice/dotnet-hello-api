@@ -67,4 +67,17 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") })
     .WithHttpLogging(HttpLoggingFields.None);
 
-app.Run();
+try
+{
+    app.Run();
+}
+catch (Exception)
+{
+    // The host has already logged the failure, for example invalid configuration at
+    // start-up. Exit with code 1 rather than letting the runtime abort the process.
+    // An abort ends with SIGABRT (exit code 134), or with SIGSEGV (exit code 139)
+    // when the app runs as PID 1 in a container.
+    return 1;
+}
+
+return 0;
