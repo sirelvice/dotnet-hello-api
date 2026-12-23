@@ -30,14 +30,22 @@ invalid() {
 # Shared definitions, so that validation, the policy and the summary all
 # classify findings the same way. A fix is available when Trivy reports the
 # status "fixed" or gives a fixed version, whatever the status says.
+#
+# Optional fields may be missing (null) but must otherwise have the right type.
+# jq's // operator also replaces false, so the reports are checked with
+# optional_array and optional_string first, and missing values are then
+# replaced with or_empty, never with //.
 defs='
   def text: type == "string" and length > 0;
+  def optional_array: . == null or type == "array";
+  def optional_string: . == null or type == "string";
+  def or_empty: if . == null then [] else . end;
   def severities: ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"];
   def statuses: ["unknown", "not_affected", "affected", "fixed", "under_investigation",
                  "will_not_fix", "fix_deferred", "end_of_life"];
-  def fix_available: .Status == "fixed" or ((.FixedVersion // "") | length > 0);
+  def fix_available: .Status == "fixed" or (.FixedVersion | text);
   def actionable: (.Severity == "HIGH" or .Severity == "CRITICAL") and fix_available;
-  def findings: [.Results[].Vulnerabilities // [] | .[]];
+  def findings: [.Results[].Vulnerabilities | or_empty | .[]];
 '
 
 for file in "$report" "$sbom"; do
@@ -50,16 +58,16 @@ jq -e "$defs"'
   and (.Results | type == "array")
   and all(.Results[];
     type == "object" and (.Target | text) and (.Class | text)
-    and ((.Packages // []) | type == "array") and ((.Vulnerabilities // []) | type == "array"))' "$report" > /dev/null \
+    and (.Packages | optional_array) and (.Vulnerabilities | optional_array))' "$report" > /dev/null \
   || invalid "the vulnerability report does not have the expected structure"
 
-jq -e "$defs"'all(.Results[].Packages // [] | .[]; type == "object" and (.Name | text) and (.Version | text))' "$report" > /dev/null \
+jq -e "$defs"'all(.Results[].Packages | or_empty | .[]; type == "object" and (.Name | text) and (.Version | text))' "$report" > /dev/null \
   || invalid "the vulnerability report has packages without a name or version"
 
-jq -e 'any(.Results[]; .Class == "os-pkgs" and ((.Packages // []) | length > 0))' "$report" > /dev/null \
+jq -e "$defs"'any(.Results[]; .Class == "os-pkgs" and (.Packages | or_empty | length > 0))' "$report" > /dev/null \
   || invalid "the vulnerability report has no operating system packages"
 
-jq -e 'any(.Results[]; .Class == "lang-pkgs" and .Type == "dotnet-core" and ((.Packages // []) | length > 0))' "$report" > /dev/null \
+jq -e "$defs"'any(.Results[]; .Class == "lang-pkgs" and .Type == "dotnet-core" and (.Packages | or_empty | length > 0))' "$report" > /dev/null \
   || invalid "the vulnerability report has no .NET packages"
 
 bad_findings="$(jq "$defs"'
@@ -68,17 +76,17 @@ bad_findings="$(jq "$defs"'
      and (.VulnerabilityID | text) and (.PkgName | text) and (.InstalledVersion | text)
      and (.Severity | IN(severities[]))
      and (.Status | IN(statuses[]))
-     and ((.FixedVersion // "") | type == "string")
+     and (.FixedVersion | optional_string)
      and (.Status != "fixed" or (.FixedVersion | text))) | not)] | length' "$report")"
 [ "$bad_findings" -eq 0 ] \
-  || invalid "$bad_findings findings are missing an ID, package, version, valid severity or valid status, or are marked fixed without a fixed version"
+  || invalid "$bad_findings findings are missing an ID, package, version, valid severity or valid status, have a fixed version that is not text, or are marked fixed without a fixed version"
 
-jq -e '
-  type == "object" and .bomFormat == "CycloneDX" and (.specVersion | type == "string")
+jq -e "$defs"'
+  type == "object" and .bomFormat == "CycloneDX" and (.specVersion | text)
   and (.components | type == "array" and length > 0)
-  and all(.components[]; type == "object" and (.type | type == "string" and length > 0) and (.name | type == "string" and length > 0))
-  and any(.components[]; (.purl // "") | startswith("pkg:deb/"))
-  and any(.components[]; (.purl // "") | startswith("pkg:nuget/"))' "$sbom" > /dev/null \
+  and all(.components[]; type == "object" and (.type | text) and (.name | text) and (.purl | optional_string))
+  and any(.components[]; .purl | text and startswith("pkg:deb/"))
+  and any(.components[]; .purl | text and startswith("pkg:nuget/"))' "$sbom" > /dev/null \
   || invalid "the SBOM is malformed or does not list both OS packages and NuGet packages"
 
 # Summary, using the same classification as the policy below.
@@ -100,7 +108,7 @@ cat "$summary"
 actionable="$(jq "$defs"'[findings[] | select(actionable)] | length' "$report")"
 if [ "$actionable" -gt 0 ]; then
   echo "$actionable High or Critical vulnerabilities have a fix available:" >&2
-  jq -r "$defs"'.Results[] | .Target as $target | (.Vulnerabilities // [])[] | select(actionable)
+  jq -r "$defs"'.Results[] | .Target as $target | .Vulnerabilities | or_empty | .[] | select(actionable)
     | "  \(.VulnerabilityID) \(.Severity) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion // "fixed") (\($target))"' "$report" >&2
   exit 1
 fi

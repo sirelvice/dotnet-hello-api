@@ -78,6 +78,13 @@ scan_case "SBOM without components" 2 '.' '.components = []'
 scan_case "SBOM without NuGet packages" 2 '.' 'del(.components[] | select((.purl // "") | startswith("pkg:nuget/")))'
 scan_case "SBOM component without a name" 2 '.' 'del(.components[0].name)'
 scan_case "SBOM in another format" 2 '.' '.bomFormat = "SPDX"'
+# A Boolean false must not be read as a missing optional field.
+scan_case "findings set to false" 2 '.Results[0].Vulnerabilities = false'
+scan_case "packages set to false" 2 '.Results[0].Packages = false'
+scan_case "Critical with a fixed version of false" 2 "$(finding CRITICAL affected) | .Results[0].Vulnerabilities[-1].FixedVersion = false"
+scan_case "Critical with an empty fixed version" 0 "$(finding CRITICAL affected) | .Results[0].Vulnerabilities[-1].FixedVersion = \"\""
+scan_case "SBOM with an empty specification version" 2 '.' '.specVersion = ""'
+scan_case "SBOM component purl set to false" 2 '.' '.components[0].purl = false'
 
 mkdir -p "$work/malformed-report" "$work/missing-sbom"
 printf '{"SchemaVersion": 2, "Results": [' > "$work/malformed-report/vulnerabilities.json"
@@ -104,6 +111,12 @@ nuget_from "no projects" 2 '.projects = []'
 nuget_from "missing test project" 2 '.projects |= map(select(.path | endswith("HelloApi.Tests.csproj") | not))'
 nuget_from "unknown report version" 2 '.version = 2'
 nuget_from "Windows paths" 0 '.projects |= map(.path |= gsub("/"; "\\"))'
+nuget_from "unexpected extra project" 2 '.projects += [{"path": "/work/dotnet-hello-api/tools/Extra/Extra.csproj"}]'
+nuget_from "duplicated project" 2 '.projects += [.projects[0]]'
+nuget_from "frameworks set to false" 2 '.projects[0].frameworks = false'
+nuget_from "packages set to false" 2 '.projects[0].frameworks = [{"framework": "net10.0", "topLevelPackages": false}]'
+nuget_from "vulnerabilities set to false" 2 '.projects[0].frameworks = [{"framework": "net10.0", "topLevelPackages": [{"id": "Example", "resolvedVersion": "1.0.0", "vulnerabilities": false}]}]'
+nuget_from "frameworks listed without packages" 0 '.projects[0].frameworks = [{"framework": "net10.0"}]'
 printf '{"version": 1, "projects": [' > "$work/nuget-malformed.json"
 nuget "malformed JSON" 2 "$work/nuget-malformed.json"
 nuget "missing report" 2 "$work/does-not-exist.json"
