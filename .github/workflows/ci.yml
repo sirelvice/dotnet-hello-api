@@ -122,3 +122,32 @@ jobs:
             TestResults/vulnerability-audit.json
           if-no-files-found: warn
           retention-days: 14
+
+  container:
+    name: Container smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --tag hello-api:ci .
+
+      - name: Describe image
+        run: |
+          docker image inspect hello-api:ci --format 'User: {{.Config.User}}, ports: {{.Config.ExposedPorts}}'
+          {
+            echo "## Container image"
+            echo
+            echo "- Size: $(docker image inspect hello-api:ci --format '{{.Size}}' | numfmt --to=iec)"
+            echo "- User: $(docker image inspect hello-api:ci --format '{{.Config.User}}')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Starts containers, checks the API and Production behaviour, prints
+      # container logs if a check fails, and removes every container it created.
+      - name: Run smoke tests
+        run: tests/container/smoke-test.sh hello-api:ci

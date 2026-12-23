@@ -32,3 +32,20 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build(deps)
+    groups:
+      # Update the SDK and runtime images together.
+      dotnet-images:
+        patterns: ["*"]
+    ignore:
+      # A new .NET major version is a planned upgrade, as for the NuGet packages.
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
