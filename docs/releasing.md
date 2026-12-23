@@ -1,6 +1,6 @@
 # Releasing
 
-This guide describes how to prepare a release. No version has been released yet. Version 1.0.0 is prepared on `main`. It will be tagged and published only after a final independent verification and the owner's authorisation.
+This guide describes how to prepare a release. Version 1.0.0, released on 23 December 2026, is the first release. See the [changelog](../CHANGELOG.md) for what each version contains.
 
 ## Versioning
 
@@ -51,7 +51,3 @@ Decided for 1.0.0:
 
 - **Licence.** The owner approved the [MIT licence](../LICENSE), with the copyright notice `Copyright (c) 2026 Elvis Oduor`.
 - **Container publication.** Deferred. Version 1.0.0 publishes no container image, so the optional checklist above does not apply. A later release can revisit the registry and signing approach.
-
-Still open:
-
-- **Release date.** Set when the owner authorises publication, after the final verification.

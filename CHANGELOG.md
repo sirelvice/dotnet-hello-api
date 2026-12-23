@@ -2,9 +2,11 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0] - Unreleased
+## [Unreleased]
 
-The first versioned release. It describes how the original learning capstone became a small reference implementation. The release date will be set when the version is tagged; no version has been published yet.
+## [1.0.0] - 2026-12-23
+
+The first versioned release. It describes how the original learning capstone became a small reference implementation.
 
 ### Added
 
@@ -43,3 +45,6 @@ The first versioned release. It describes how the original learning capstone bec
 - Removed Swashbuckle's document generator, which brought in a version of `Microsoft.OpenApi` with a high severity advisory ([GHSA-v5pm-xwqc-g5wc](https://github.com/advisories/GHSA-v5pm-xwqc-g5wc)).
 - NuGet audit checks direct and transitive packages, and fails the build, including `docker build`, on any known vulnerability.
 - Personalised names and other query string values are kept out of the logs.
+
+[Unreleased]: https://github.com/sirelvice/dotnet-hello-api/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/sirelvice/dotnet-hello-api/releases/tag/v1.0.0
