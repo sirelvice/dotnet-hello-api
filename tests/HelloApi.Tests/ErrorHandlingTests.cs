@@ -67,6 +67,59 @@ public sealed class ErrorHandlingTests(HelloApiFactory factory)
         Assert.DoesNotContain(" at ", body);
     }
 
+    [Theory]
+    [InlineData("GET", "/does-not-exist", HttpStatusCode.NotFound, "Status Code: 404; Not Found")]
+    [InlineData("DELETE", "/api/hello", HttpStatusCode.MethodNotAllowed, "Status Code: 405; Method Not Allowed")]
+    public async Task Status_code_errors_use_plain_text_when_the_client_does_not_accept_json(
+        string method, string path, HttpStatusCode status, string text)
+    {
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        request.Headers.Accept.ParseAdd("text/html");
+
+        var response = await client.SendAsync(request, Ct);
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
+        // The framework pads this body with trailing spaces.
+        Assert.Equal(text, (await response.Content.ReadAsStringAsync(Ct)).TrimEnd());
+    }
+
+    [Fact]
+    public async Task Validation_errors_use_problem_details_whatever_the_accept_header()
+    {
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/hello?name=%20");
+        request.Headers.Accept.ParseAdd("text/html");
+
+        var response = await client.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(ProblemJson, response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Unhandled_exception_has_an_empty_body_when_the_client_does_not_accept_json()
+    {
+        const string secret = "internal failure detail";
+        using var client = factory
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Production");
+                builder.ConfigureServices(services =>
+                    services.AddSingleton<IOptions<GreetingOptions>>(new ThrowingOptions(secret)));
+            })
+            .CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/hello");
+        request.Headers.Accept.ParseAdd("text/html");
+
+        var response = await client.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Null(response.Content.Headers.ContentType);
+        Assert.Empty(await response.Content.ReadAsStringAsync(Ct));
+    }
+
     private sealed class ThrowingOptions(string message) : IOptions<GreetingOptions>
     {
         public GreetingOptions Value => throw new InvalidOperationException(message);

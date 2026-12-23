@@ -9,21 +9,24 @@ namespace HelloApi.Tests;
 public sealed partial class CorrelationTests(HelloApiFactory factory) : IClassFixture<HelloApiFactory>
 {
     private const string ClientTraceId = "0af7651916cd43dd8448eb211c80319c";
+    private const string ClientSpanId = "b7ad6b7169203331";
 
     private readonly HttpClient _client = factory.CreateClient();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // The W3C traceparent format: version-traceid-spanid-flags.
-    [GeneratedRegex("^00-(?<traceId>[0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$")]
+    [GeneratedRegex("^00-(?<traceId>[0-9a-f]{32})-(?<spanId>[0-9a-f]{16})-[0-9a-f]{2}$")]
     private static partial Regex TraceContextId();
 
-    private static string TraceIdFrom(HttpResponseMessage response)
+    private static string TraceIdFrom(HttpResponseMessage response) => IdsFrom(response).TraceId;
+
+    private static (string TraceId, string SpanId) IdsFrom(HttpResponseMessage response)
     {
         var value = Assert.Single(response.Headers.GetValues("traceresponse"));
         var match = TraceContextId().Match(value);
         Assert.True(match.Success, $"traceresponse '{value}' is not a W3C trace context ID.");
-        return match.Groups["traceId"].Value;
+        return (match.Groups["traceId"].Value, match.Groups["spanId"].Value);
     }
 
     private Task<HttpResponseMessage> SendAsync(string path, params (string Name, string Value)[] headers)
@@ -79,6 +82,34 @@ public sealed partial class CorrelationTests(HelloApiFactory factory) : IClassFi
         var response = await SendAsync("/", ("traceparent", $"00-{ClientTraceId}-b7ad6b7169203331-01"));
 
         Assert.Equal(ClientTraceId, TraceIdFrom(response));
+    }
+
+    // .NET continues a trace when traceparent has a valid trace ID and parent span ID,
+    // and a version other than ff with exactly four fields. Anything else starts a new
+    // trace. Either way the app creates a new span ID for the request.
+    [Theory]
+    [InlineData($"00-{ClientTraceId}-{ClientSpanId}-01", true)]
+    [InlineData($"01-{ClientTraceId}-{ClientSpanId}-01", true)]
+    [InlineData($"01-{ClientTraceId}-{ClientSpanId}-01-extension", false)]
+    [InlineData($"ff-{ClientTraceId}-{ClientSpanId}-01", false)]
+    [InlineData($"00-{ClientTraceId}-{ClientSpanId}-zz", false)]
+    [InlineData($"00-{ClientTraceId}-0000000000000000-01", false)]
+    [InlineData($"00-{ClientTraceId}-{ClientSpanId}-01-extra", false)]
+    public async Task Traceparent_continues_the_trace_only_when_it_can_be_parsed(string traceparent, bool continues)
+    {
+        var response = await SendAsync("/", ("traceparent", traceparent));
+
+        var (traceId, spanId) = IdsFrom(response);
+        if (continues)
+        {
+            Assert.Equal(ClientTraceId, traceId);
+        }
+        else
+        {
+            Assert.NotEqual(ClientTraceId, traceId);
+        }
+
+        Assert.NotEqual(ClientSpanId, spanId);
     }
 
     [Theory]
