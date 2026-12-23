@@ -1,7 +1,14 @@
+using System.Diagnostics;
 using HelloApi;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpLogging;
+
+// Always use W3C trace context IDs. Without this, an incoming traceparent that is
+// not a version 00 W3C ID (or a legacy Request-Id header) makes the request's
+// activity use the hierarchical ID format, which embeds the client's value. That
+// value would then appear in the traceresponse header, Problem Details and logs.
+Activity.ForceDefaultIdFormat = true;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,9 +34,11 @@ builder.Services.AddHttpLogging(options =>
 
 var app = builder.Build();
 
-// Return the request's W3C trace context ID in a traceresponse header. It matches
-// the TraceId in log scopes and the traceId in Problem Details responses. The
-// header is added when the response starts, so error responses include it too.
+// Return the request's activity ID in a traceresponse header, in the W3C traceparent
+// format. This header name is not part of a W3C Recommendation; see the API
+// reference. The value matches the traceId in Problem Details responses, and its
+// trace ID matches the TraceId in log scopes. The header is added when the response
+// starts, so error responses include it too.
 app.Use((context, next) =>
 {
     context.Response.OnStarting(() =>

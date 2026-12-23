@@ -135,7 +135,7 @@ The app logs:
 - **Requests:** one `Information` entry per request, with the method, path, status code and duration in milliseconds. Health probes are excluded.
 - **Errors:** unhandled exceptions at `Error` level, with the exception.
 
-Every request log and error entry has a scope with `TraceId`, `SpanId`, `RequestId` and `RequestPath`.
+Every request log and error entry has scopes with `TraceId`, `SpanId`, `ParentId`, `ConnectionId`, `RequestId` and `RequestPath`. `ParentId` is the caller's span ID from `traceparent`, or zeros when there is none.
 
 The request log never includes query strings, request or response bodies, or headers. Personalised names are passed in the query string, so they are not logged.
 
@@ -143,7 +143,7 @@ ASP.NET Core's own request logs (`Microsoft.AspNetCore.Hosting.Diagnostics`) inc
 
 ### Trace IDs
 
-Each response has a `traceresponse` header with the request's [W3C trace context](https://www.w3.org/TR/trace-context/) ID:
+Each response has a `traceresponse` header with the request's trace context ID, in the W3C `traceparent` format. The header name is not a W3C standard; see [Response headers](api-reference.md#response-headers).
 
 ```text
 traceresponse: 00-f799f47641bdb6b644efa7c80d516d7e-57cf834e54f10b3e-00
@@ -156,7 +156,9 @@ The second part is the trace ID. It matches:
 
 To find the logs for a failed request, take the trace ID from the response and search the logs for it.
 
-If a request has a valid W3C `traceparent` header, for example from a proxy or another service, the app continues that trace and uses its trace ID. An invalid `traceparent` is ignored. Other headers, such as `X-Correlation-Id` or `X-Request-Id`, are neither used nor echoed back.
+If a request has a valid version `00` W3C `traceparent` header, for example from a proxy or another service, the app continues that trace and uses its trace ID. Any other `traceparent` value, the legacy `Request-Id` header and headers such as `X-Correlation-Id` or `X-Request-Id` start a new trace. Their values are never echoed back or logged.
+
+The app forces W3C-format IDs (`Activity.ForceDefaultIdFormat`). Without this, .NET would use its older hierarchical ID format for some incoming headers, and that format includes the client's value.
 
 The app does not export traces to a tracing system. The IDs are for correlating responses and logs.
 

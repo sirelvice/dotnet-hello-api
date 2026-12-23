@@ -83,6 +83,21 @@ public sealed class LoggingTests(HelloApiFactory factory) : IClassFixture<HelloA
         Assert.DoesNotContain(logs.Entries, e => e.AllText.Contains("secret-token-value", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Client_supplied_trace_identifiers_are_not_logged()
+    {
+        const string suffix = "client-chosen-suffix";
+        var logs = new LogCollector();
+        using var client = CreateClient(logs);
+        client.DefaultRequestHeaders.TryAddWithoutValidation(
+            "traceparent", $"01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-{suffix}");
+
+        await client.GetAsync("/", Ct);
+
+        RequestLog(logs, "/");
+        Assert.DoesNotContain(logs.Entries, e => e.AllText.Contains(suffix, StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]

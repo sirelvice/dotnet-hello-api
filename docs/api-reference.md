@@ -81,13 +81,21 @@ Liveness runs no checks, so it returns `200 Healthy` whenever the app can respon
 
 ## Response headers
 
-Every response, including errors, has a `traceresponse` header with the request's [W3C trace context](https://www.w3.org/TR/trace-context/) ID:
+Every response, including errors, has a `traceresponse` header that identifies the request:
 
 ```text
 traceresponse: 00-f799f47641bdb6b644efa7c80d516d7e-57cf834e54f10b3e-00
 ```
 
-The format is `00-{trace ID}-{span ID}-{flags}`. The same value appears as `traceId` in Problem Details responses, and the trace ID appears in the app's logs for the request. If the request has a valid W3C `traceparent` header, the response uses the caller's trace ID. Other identifiers sent by clients, such as `X-Correlation-Id`, are ignored and not echoed. See [Logs and request correlation](deployment.md#logs-and-request-correlation).
+The value uses the format of the [W3C Trace Context](https://www.w3.org/TR/trace-context/) `traceparent` header: `00-{trace ID}-{span ID}-{flags}`.
+
+- **Trace ID:** the caller's trace ID if the request has a valid version `00` `traceparent` header, otherwise a new random ID.
+- **Span ID:** a new ID for this request in the app.
+- **Flags:** copied from the caller's `traceparent`, otherwise `00`. The app does not sample or record traces itself.
+
+The same value appears as `traceId` in Problem Details responses, and the trace ID appears in the app's logs for the request. The app never builds the value from other client input. A `traceparent` with another version or extra fields, the legacy `Request-Id` header and headers such as `X-Correlation-Id` start a new trace and are not echoed. See [Logs and request correlation](deployment.md#logs-and-request-correlation).
+
+The header name is a convention, not a standard. The W3C Trace Context editor's drafts once defined a `traceresponse` header, but it was removed from Level 2 and is not part of the Level 1 Recommendation or any later published version. Clients should treat it as specific to this API.
 
 ## Error responses
 
