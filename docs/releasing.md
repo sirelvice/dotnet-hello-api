@@ -1,6 +1,6 @@
 # Releasing
 
-This guide describes how to prepare a release. No version has been released yet. Version 1.0.0 is waiting for an independent repository review and the owner decisions listed below.
+This guide describes how to prepare a release. No version has been released yet. Version 1.0.0 is prepared on `main`. It will be tagged and published only after a final independent verification and the owner's authorisation.
 
 ## Versioning
 
@@ -20,7 +20,7 @@ The project does not set a version in its build files. The .NET SDK defaults to 
 - [ ] The `container-reports` artifact from that run has been reviewed. It has no High or Critical vulnerability with a fix, and the SBOM lists the expected .NET runtime and packages.
 - [ ] The documentation matches the code: endpoints, configuration, container behaviour and commands.
 - [ ] For a release after 1.0.0, `<Version>` in `HelloApi.csproj` matches the new version.
-- [ ] In [`CHANGELOG.md`](../CHANGELOG.md), `Unreleased` is renamed to the version and release date, with a new empty `Unreleased` section above it. This is merged to `main` through a pull request.
+- [ ] In [`CHANGELOG.md`](../CHANGELOG.md), the version's heading has the actual release date in place of `Unreleased`, with a new empty `Unreleased` section above it. This is merged to `main` through a pull request.
 
 ### Release
 
@@ -47,7 +47,11 @@ The project does not publish images yet. If the owner decides to, the publishing
 
 ## Owner decisions
 
-These are open and block the 1.0.0 release:
+Decided for 1.0.0:
 
-- **Licence.** Which licence, if any, to apply. MIT has been proposed but not approved.
-- **Container publication.** Whether to publish images, to which registry, and with which signing approach. An explicit decision to defer publication settles this for 1.0.0; the optional checklist above then does not apply.
+- **Licence.** The owner approved the [MIT licence](../LICENSE), with the copyright notice `Copyright (c) 2026 Elvis Oduor`.
+- **Container publication.** Deferred. Version 1.0.0 publishes no container image, so the optional checklist above does not apply. A later release can revisit the registry and signing approach.
+
+Still open:
+
+- **Release date.** Set when the owner authorises publication, after the final verification.
