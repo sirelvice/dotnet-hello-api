@@ -77,7 +77,7 @@ Health checks for container platforms and load balancers. Both are available in 
 | `/health/live` | `200 OK` | `text/plain` | `Healthy` |
 | `/health/ready` | `200 OK` or `503 Service Unavailable` | `text/plain` | `Healthy`, `Degraded` or `Unhealthy` |
 
-Liveness runs no checks, so it returns `200 Healthy` whenever the app can respond. Readiness runs every check tagged `ready`; the app has none yet, so it currently returns the same result as liveness. Responses include `Cache-Control: no-store, no-cache` and never include check details. See [Health monitoring](deployment.md#health-monitoring) for how to use them.
+Liveness runs no checks, so it returns `200 Healthy` whenever the app can respond. It never returns `503`; if the app is not alive, the request gets no response or times out. Readiness runs every check tagged `ready`; the app has none yet, so it currently returns the same result as liveness. Responses include `Cache-Control: no-store, no-cache` and never include check details. See [Health monitoring](deployment.md#health-monitoring) for how to use them.
 
 ## Response headers
 
@@ -89,17 +89,17 @@ traceresponse: 00-f799f47641bdb6b644efa7c80d516d7e-57cf834e54f10b3e-00
 
 The value uses the format of the [W3C Trace Context](https://www.w3.org/TR/trace-context/) `traceparent` header: `00-{trace ID}-{span ID}-{flags}`.
 
-- **Trace ID:** the caller's trace ID if the request has a valid version `00` `traceparent` header, otherwise a new random ID.
+- **Trace ID:** the caller's trace ID if the request has a `traceparent` header that .NET accepts, otherwise a new random ID. .NET accepts version `00`, and a later version such as `01` with exactly the four version `00` fields.
 - **Span ID:** a new ID for this request in the app.
 - **Flags:** copied from the caller's `traceparent`, otherwise `00`. The app does not sample or record traces itself.
 
-The same value appears as `traceId` in Problem Details responses, and the trace ID appears in the app's logs for the request. The app never builds the value from other client input. A `traceparent` with another version or extra fields, the legacy `Request-Id` header and headers such as `X-Correlation-Id` start a new trace and are not echoed. See [Logs and request correlation](deployment.md#logs-and-request-correlation).
+The same value appears as `traceId` in Problem Details responses, and the trace ID appears in the app's logs for the request. The app never builds the value from other client input. A `traceparent` with version `ff`, extra fields, invalid flags or an all-zero parent ID, the legacy `Request-Id` header and headers such as `X-Correlation-Id` start a new trace and are not echoed. See [Logs and request correlation](deployment.md#logs-and-request-correlation).
 
 The header name is a convention, not a standard. The W3C Trace Context editor's drafts once defined a `traceresponse` header, but it was removed from Level 2 and is not part of the Level 1 Recommendation or any later published version. Clients should treat it as specific to this API.
 
 ## Error responses
 
-Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details with the `application/problem+json` content type, provided that the client's `Accept` header allows JSON.
+Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details with the `application/problem+json` content type. Validation errors always do. For the other errors, ASP.NET Core uses Problem Details only when the client's `Accept` header allows JSON, for example when it is missing, `*/*` or `application/json`. Otherwise a `404` or `405` has a short `text/plain` body and a `500` has an empty body.
 
 | Situation | Status | Notes |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ Any standard ASP.NET Core configuration provider can set it, including `appsetti
 }
 ```
 
-The settings are validated when the application starts. `DefaultMessage` must not be empty or whitespace and must be 200 characters or fewer, counted in UTF-16 code units, so an emoji counts as two. If validation fails, the application logs the `OptionsValidationException` and exits with code `1` instead of serving incorrect responses.
+The settings are validated when the application starts. `DefaultMessage` must not be empty or whitespace and must be 200 characters or fewer, counted in UTF-16 code units, so an emoji counts as two. If validation fails, the application logs the `OptionsValidationException`, writes a diagnostic to standard error and exits with code `1` instead of serving incorrect responses.
 
 ## OpenAPI and Swagger UI
 
