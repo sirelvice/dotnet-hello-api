@@ -1,5 +1,7 @@
 # Prompt-Powered Kickstart: Beginner Toolkit for C# + .NET 10 Minimal APIs
 
+> **Note:** This toolkit is the original capstone write-up and describes the first version of the project. Paths, commands and URLs in it (for example `cd HelloApi` and `/swagger/index.html`) may no longer match the repository. See the [README](../README.md) for current instructions.
+
 ## 1. Title & Objective
 
 **Title:** Getting Started with C# and .NET 10 – A Beginner’s Toolkit for Minimal APIs

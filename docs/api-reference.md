@@ -1,0 +1,123 @@
+# API reference
+
+This page describes the behaviour of the HelloApi endpoints, error responses and configuration. For setup instructions, see the [README](../README.md).
+
+## Endpoints
+
+### `GET /`
+
+Returns basic information about the API. It always returns the same response while the application is running, so it is not a health probe.
+
+```json
+{
+  "status": "ok",
+  "app": "HelloApi",
+  "framework": ".NET"
+}
+```
+
+| Status | Content type | Body |
+| --- | --- | --- |
+| `200 OK` | `application/json` | `StatusResponse` |
+
+### `GET /api/hello`
+
+Returns a greeting.
+
+| Query parameter | Required | Description |
+| --- | --- | --- |
+| `name` | No | Name to greet. |
+
+Without `name`, the endpoint returns the configured default greeting:
+
+```json
+{
+  "message": "Hello from Tommy in Nairobi! 🚀 Powered by .NET 10"
+}
+```
+
+With `name`, it returns a personalised greeting. For example, `GET /api/hello?name=Alex` returns:
+
+```json
+{
+  "message": "Hello, Alex!"
+}
+```
+
+| Status | Content type | Body |
+| --- | --- | --- |
+| `200 OK` | `application/json` | `GreetingResponse` |
+| `400 Bad Request` | `application/problem+json` | `HttpValidationProblemDetails` |
+
+#### Name validation
+
+When `name` is present, the API:
+
+1. Removes leading and trailing whitespace.
+2. Rejects the name if nothing is left. This includes `?name=` with no value.
+3. Rejects the name if it is longer than 100 characters. Length is counted in Unicode scalar values, so a character outside the Basic Multilingual Plane (such as `𠀀`) counts as one character.
+4. Rejects the name if it contains a control character (Unicode category `Cc`), such as a tab, newline or null character, anywhere inside it.
+
+Any other characters are allowed, including letters from any script, spaces, apostrophes and hyphens. For example, `José`, `O'Brien`, `Mary-Jane`, `Nguyễn Văn An` and `李小龍` are all valid.
+
+The name is returned as JSON text, so the API does not HTML-encode it. Clients that display it in HTML must encode it themselves.
+
+#### Unicode in responses
+
+The default JSON serialiser escapes non-ASCII characters. On the wire, the rocket emoji in the default greeting is sent as `🚀`. JSON parsers decode this to the original character, so clients should compare decoded values rather than raw response text.
+
+## Error responses
+
+Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details with the `application/problem+json` content type, provided that the client's `Accept` header allows JSON.
+
+| Situation | Status | Notes |
+| --- | --- | --- |
+| Invalid `name` | `400` | `errors` lists messages for `name`. |
+| Unknown route | `404` | |
+| Unsupported HTTP method | `405` | The `Allow` header lists the supported methods. |
+| Unhandled exception | `500` | No exception message or stack trace is included. |
+
+Example validation response:
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "errors": {
+    "name": ["Name must not be empty or whitespace."]
+  },
+  "traceId": "00-90d18b12079dc1891fcb44bdcb892754-af2d3e8408980fb8-00"
+}
+```
+
+## Configuration
+
+The default greeting is bound from the `Greeting` configuration section into `GreetingOptions`.
+
+| Setting | Environment variable | Default |
+| --- | --- | --- |
+| `Greeting:DefaultMessage` | `Greeting__DefaultMessage` | `Hello from Tommy in Nairobi! 🚀 Powered by .NET 10` |
+
+Any standard ASP.NET Core configuration provider can set it, including `appsettings.json`, environment variables and command-line arguments. For example:
+
+```json
+{
+  "Greeting": {
+    "DefaultMessage": "G'day from Sydney"
+  }
+}
+```
+
+The settings are validated when the application starts. `DefaultMessage` must not be empty or whitespace and must be 200 characters or fewer. If validation fails, the application stops with an `OptionsValidationException` instead of serving incorrect responses.
+
+## OpenAPI and Swagger UI
+
+In the Development environment:
+
+- The OpenAPI 3.1 document is served at `/openapi/v1.json` by `Microsoft.AspNetCore.OpenApi`.
+- Swagger UI is served at `/swagger`, using `Swashbuckle.AspNetCore.SwaggerUI` only.
+
+In all other environments, both routes return `404 Not Found`.
+
+The document includes operation IDs (`GetStatus` and `GetGreeting`), tags, summaries, the `name` query parameter and response schemas for each status code.
